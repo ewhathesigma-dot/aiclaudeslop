@@ -1,0 +1,17 @@
+name: Build IPA
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and package
+        run: |
+          mkdir -p Payload/PlaneCrash.app
+          xcrun -sdk iphoneos swiftc -parse-as-library -O -target arm64-apple-ios15.0 Game.swift -o Payload/PlaneCrash.app/PlaneCrash
+          cp Info.plist Payload/PlaneCrash.app/
+          zip -r PlaneCrash.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PlaneCrash
+          path: PlaneCrash.ipa
