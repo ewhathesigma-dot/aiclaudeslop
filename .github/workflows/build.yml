@@ -11,6 +11,23 @@ jobs:
           xcrun -sdk iphoneos swiftc -parse-as-library -O -target arm64-apple-ios15.0 Game.swift -o Payload/PlaneCrash.app/PlaneCrash
           cp Info.plist Payload/PlaneCrash.app/
           zip -r PlaneCrash.ipa Payload
+      - name: Verify IPA
+        run: |
+          unzip -tq PlaneCrash.ipa
+          mkdir check && unzip -q PlaneCrash.ipa -d check
+          A=check/Payload/PlaneCrash.app
+          echo "VERIFY files"; find check -type f -exec stat -f "VERIFY %z %N" {} \;
+          echo "VERIFY ipa_bytes $(stat -f %z PlaneCrash.ipa) sha256 $(shasum -a 256 PlaneCrash.ipa | cut -c1-64)"
+          file $A/PlaneCrash | sed 's/^/VERIFY /'
+          echo "VERIFY arch $(lipo -archs $A/PlaneCrash)"
+          vtool -show-build $A/PlaneCrash | sed 's/^/VERIFY /'
+          plutil -lint $A/Info.plist | sed 's/^/VERIFY /'
+          plutil -p $A/Info.plist | sed 's/^/VERIFY /'
+          otool -L $A/PlaneCrash | grep -E "SceneKit|SwiftUI|UIKit" | sed 's/^/VERIFY /'
+          codesign -dv $A/PlaneCrash 2>&1 | sed 's/^/VERIFY /' || true
+          test -f $A/embedded.mobileprovision && echo "VERIFY profile present" || echo "VERIFY profile none"
+          nm $A/PlaneCrash | xcrun swift-demangle > symbols.txt
+          for n in Plane World Game GameView Beam Wing; do echo "VERIFY symbols $n $(grep -cE "PlaneCrash\.$n([^A-Za-z]|$)" symbols.txt)"; done
       - uses: actions/upload-artifact@v4
         with:
           name: PlaneCrash
