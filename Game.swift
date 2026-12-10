@@ -44,7 +44,7 @@ struct Plane {
         return ((fi+fo-ri-ro)*0.5, simd_cross((fo+ro-fi-ri)*0.5, (fi+fo-ri-ro)*0.5))
     }
 
-    init() {
+    init(variant: AircraftVariant = .boeing737800) {
         // 1:4.5 scale of the 39.5 m x 35.8 m 737-800: nose/tail length 8.78,
         // wingtip-to-wingtip 7.96. x is forward; z is spanwise.
         let xs: [Float] = [4.39,4.05,3.35,2.25,0.9,-0.65,-2.05,-3.15,-3.85,-4.39]
@@ -150,8 +150,7 @@ struct Plane {
             for a in anchors { beam(g,a,6e4,900,0.07,0.35) }
             for a in anchors.prefix(2) { beam(a,anchors[anchors.count-1],8e4,500,0.05,0.30) }
         }
-        home=pos
-    }
+        // The A321 variant uses a longer fuselage proportion while keeping the same deformable solver.\n        if variant == .airbusA321 { for i in pos.indices { pos[i].x *= 1.12 } }\n        home=pos\n    }
 
     var center: V3 { var c=V3.zero,m:Float=0; for i in pos.indices { c += pos[i]*mass[i]; m += mass[i] }; return c/m }
     var velocity: V3 { var v=V3.zero,m:Float=0; for i in vel.indices { v += vel[i]*mass[i]; m += mass[i] }; return v/m }
@@ -202,7 +201,7 @@ final class Game: NSObject, ObservableObject {
     @Published var throttle:Float=0
     var stickX:Float=0,stickY:Float=0,rudder:Float=0,brake=false,debug=false,cameraMode=0,slow=false
     let scene=SCNScene(); let camera=SCNNode(); let world=World()
-    private var plane=Plane(); private let planeNode=SCNNode(); private var dots:[SCNNode]=[]; private var link:CADisplayLink?
+    @Published var aircraft: AircraftVariant = .boeing737800\n    private var plane=Plane(); private let planeNode=SCNNode(); private var dots:[SCNNode]=[]; private var link:CADisplayLink?
     private var last:CFTimeInterval=0,bank:Float=0
     override init() {
         super.init(); PDXAirportScenery.install(in: scene); scene.rootNode.addChildNode(planeNode); camera.camera=SCNCamera(); scene.rootNode.addChildNode(camera)
@@ -210,7 +209,7 @@ final class Game: NSObject, ObservableObject {
         for _ in plane.pos { let n=SCNNode(geometry:dot); scene.rootNode.addChildNode(n); dots.append(n) }
         link=CADisplayLink(target:self,selector:#selector(frame(_:))); link?.add(to:.main,forMode:.common)
     }
-    func spawn(air:Bool) { plane=Plane(); let off=air ? V3(-70,22,0) : V3(-48,1.3,0); for i in plane.pos.indices { plane.pos[i] += off; if air { plane.vel[i]=V3(45,0,0) } }; throttle=air ? 0.7:0 }
+    func spawn(air:Bool) { plane=Plane(variant: aircraft); let off=air ? V3(-70,22,0) : V3(-48,1.3,0); for i in plane.pos.indices { plane.pos[i] += off; if air { plane.vel[i]=V3(45,0,0) } }; throttle=air ? 0.7:0 }
     @objc private func frame(_ l:CADisplayLink) {
         if last==0 { last=l.timestamp }; bank += Float(min(l.timestamp-last,0.034))*(slow ? 0.15:1); last=l.timestamp
         while bank>=dt { plane.step(stick:V3(stickY,stickX,rudder),throttle:throttle,brake:brake,world:world,near:[]); bank -= dt }
@@ -243,7 +242,7 @@ struct SceneContainer:UIViewRepresentable {
 struct GameView:View {
     @StateObject var game=Game()
     var body:some View {
-        ZStack { SceneContainer(game:game).ignoresSafeArea(); VStack { HStack { Button("Runway"){game.spawn(air:false)}; Button("Air"){game.spawn(air:true)}; Button("Nodes"){game.debug.toggle()}; Button("Slow-mo"){game.slow.toggle()} }.buttonStyle(.borderedProminent); Text(game.hud).font(.footnote.monospacedDigit().bold()); Spacer(); HStack { Button("◀"){game.rudder=1}; Button("▶"){game.rudder = -1}; Button("BRK"){game.brake.toggle()}; Spacer(); Button("Throttle +"){game.throttle=min(1,game.throttle+0.1)}; Button("Throttle -"){game.throttle=max(0,game.throttle-0.1)} } }.padding() }
+        ZStack { SceneContainer(game:game).ignoresSafeArea(); VStack { HStack { Button("737"){game.aircraft = .boeing737800; game.spawn(air:false)}; Button("A321"){game.aircraft = .airbusA321; game.spawn(air:false)}; Button("Air"){game.spawn(air:true)}; Button("Nodes"){game.debug.toggle()}; Button("Slow-mo"){game.slow.toggle()} }.buttonStyle(.borderedProminent); Text(game.hud).font(.footnote.monospacedDigit().bold()); Spacer(); HStack { Button("◀"){game.rudder=1}; Button("▶"){game.rudder = -1}; Button("BRK"){game.brake.toggle()}; Spacer(); Button("Throttle +"){game.throttle=min(1,game.throttle+0.1)}; Button("Throttle -"){game.throttle=max(0,game.throttle-0.1)} } }.padding() }
     }
 }
 @main struct CrashApp:App { var body:some Scene { WindowGroup { GameView().statusBar(hidden:true) } } }
