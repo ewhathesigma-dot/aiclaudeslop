@@ -80,11 +80,13 @@ struct Plane {
         var wingPylonLE: [Int] = [], wingPylonTE: [Int] = [], wingPylonMid: [Int] = []
         // Swept/tapered wings, with structural spars and skin on both sides.
         for side in [-1,1] {
-            let stations: [Float] = [0.62,1.55,2.65,3.62,3.98]
+            // Start the root inside the fuselage side so the wing skin overlaps
+            // the body instead of ending at an exposed outboard seam.
+            let stations: [Float] = [0.20,1.55,2.65,3.62,3.98]
             var le: [Int]=[], te: [Int]=[], mid: [Int]=[]
             for (i,z) in stations.enumerated() {
-                let leading: Float = 0.70 - (z-0.62)*0.34
-                let trailing: Float = -0.52 - (z-0.62)*0.12
+                let leading: Float = 0.70 - (z-0.20)*0.34
+                let trailing: Float = -0.52 - (z-0.20)*0.12
                 let zz=Float(side)*z
                 le.append(node(leading,0.02,zz, i == 0 ? 8 : 4))
                 te.append(node(trailing,0.02,zz, i == 0 ? 7 : 3))
@@ -126,18 +128,25 @@ struct Plane {
                 for j in 0..<8 { beam(rings[i][j],rings[i][(j+1)%8],2.7e5,600,0.025) }
                 if i+1<rings.count { for j in 0..<8 { beam(rings[i][j],rings[i+1][j],2.7e5,600,0.025); beam(rings[i][j],rings[i+1][(j+1)%8],2.7e5,600,0.025); quad(rings[i][j],rings[i+1][j],rings[i+1][(j+1)%8],rings[i][(j+1)%8]) } }
             }
-            // Engine pylons connect the nacelle to the wing's front/rear spars.
-            let pylonTop = node(-0.02,-0.27,z,1.8)
-            let pylonFront = node(0.48,-0.27,z,1.2)
-            let pylonRear = node(-0.43,-0.27,z,1.2)
-            beam(pylonTop,pylonFront,1.8e5,450,0.025); beam(pylonTop,pylonRear,1.8e5,450,0.025)
-            beam(pylonFront,pylonRear,1.8e5,450,0.025)
-            beam(pylonFront,wingPylonLE[engineIndex],2.0e5,500,0.025)
-            beam(pylonRear,wingPylonTE[engineIndex],2.0e5,500,0.025)
-            beam(pylonTop,wingPylonMid[engineIndex],2.0e5,500,0.025)
-            beam(pylonTop,rings[1][0],1.8e5,450,0.025)
-            beam(pylonFront,rings[1][0],1.8e5,450,0.025)
-            beam(pylonRear,rings[2][0],1.8e5,450,0.025)
+            // A visible, tapered pylon drops vertically from the wing underside
+            // to the top of the nacelle. Its faces are part of the aircraft skin.
+            let pylonUpperFront = node(0.48,-0.055,z,1.2)
+            let pylonUpperRear = node(-0.43,-0.055,z,1.2)
+            let pylonLowerFront = node(0.48,-0.405,z,1.0)
+            let pylonLowerRear = node(-0.43,-0.405,z,1.0)
+            beam(pylonUpperFront,pylonUpperRear,1.8e5,450,0.025)
+            beam(pylonLowerFront,pylonLowerRear,1.8e5,450,0.025)
+            beam(pylonUpperFront,pylonLowerFront,1.8e5,450,0.025)
+            beam(pylonUpperRear,pylonLowerRear,1.8e5,450,0.025)
+            beam(pylonUpperFront,wingPylonLE[engineIndex],2.0e5,500,0.025)
+            beam(pylonUpperRear,wingPylonTE[engineIndex],2.0e5,500,0.025)
+            beam(wingPylonMid[engineIndex],pylonUpperFront,2.0e5,500,0.025)
+            beam(wingPylonMid[engineIndex],pylonUpperRear,2.0e5,500,0.025)
+            beam(pylonLowerFront,rings[1][0],1.8e5,450,0.025)
+            beam(pylonLowerRear,rings[2][0],1.8e5,450,0.025)
+            quad(wingPylonLE[engineIndex],pylonUpperFront,pylonLowerFront,rings[1][0])
+            quad(wingPylonTE[engineIndex],pylonUpperRear,pylonLowerRear,rings[2][0])
+            quad(pylonUpperFront,pylonUpperRear,pylonLowerRear,pylonLowerFront)
         }
 
         // Horizontal stabilizer, with a tapered planform on each side.
