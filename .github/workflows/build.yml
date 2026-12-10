@@ -11,8 +11,32 @@ jobs:
         run: |
           mkdir -p Payload/PlaneCrash.app
           xcrun -sdk iphoneos swiftc -parse-as-library -O -target arm64-apple-ios15.0 Game.swift -o Payload/PlaneCrash.app/PlaneCrash
-          cp Info.plist Payload/PlaneCrash.app/
+          cp Info.plist assets/* Payload/PlaneCrash.app/
           zip -r PlaneCrash.ipa Payload
+      - name: Launch test in iPhone simulator
+        timeout-minutes: 15
+        run: |
+          mkdir -p sim/PlaneCrash.app
+          xcrun -sdk iphonesimulator swiftc -parse-as-library -O -target x86_64-apple-ios15.0-simulator Game.swift -o sim/PlaneCrash.app/PlaneCrash
+          cp Info.plist assets/* sim/PlaneCrash.app/
+          plutil -replace CFBundleSupportedPlatforms -json '["iPhoneSimulator"]' sim/PlaneCrash.app/Info.plist
+          DEV=$(xcrun simctl list devices available | grep -E "iPhone 1[5-7]" | head -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl list devices available | grep "$DEV"
+          xcrun simctl boot "$DEV"
+          xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl install "$DEV" sim/PlaneCrash.app
+          SIMCTL_CHILD_SELFTEST=1 xcrun simctl launch --console-pty "$DEV" com.example.planecrash > run.log 2>&1 &
+          for i in $(seq 1 90); do grep -q "ran 60 frames" run.log && break; sleep 2; done
+          sleep 5
+          xcrun simctl io "$DEV" screenshot screenshot.png
+          cat run.log
+          grep -q "SELFTEST loaded B737" run.log
+          grep -q "SELFTEST ran 60 frames broken=0" run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshot
+          path: screenshot.png
       - name: Verify IPA
         run: |
           unzip -tq PlaneCrash.ipa
@@ -38,4 +62,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.0.${{ github.run_number }}" PlaneCrash.ipa --target "${{ github.sha }}" --title "Plane Crash 1.0.${{ github.run_number }}" --notes "Unsigned IPA: sign and install with AltStore, SideStore or Sideloadly. No PDX scenery yet. Not yet tested on a device."
+          gh release create "v1.0.${{ github.run_number }}" PlaneCrash.ipa --target "${{ github.sha }}" --title "Plane Crash 1.0.${{ github.run_number }}" --notes "Boeing 737-800 by andriiharbut (CC BY 4.0, modified). Unsigned IPA: sign and install with AltStore, SideStore or Sideloadly. No A321 or PDX scenery. Not yet tested on a real iPhone."

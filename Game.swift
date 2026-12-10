@@ -18,37 +18,114 @@ let dt: Float = 1.0 / 2000.0
 
 // MARK: - Node and beam aircraft
 
+struct Reader {
+    let data: Data
+    var at = 0
+    mutating func read<T>(_ type: T.Type) -> T {
+        let v = data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: at, as: T.self) }
+        at += MemoryLayout<T>.size
+        return v
+    }
+    mutating func int() -> Int { Int(read(UInt32.self)) }
+    mutating func float() -> Float { read(Float.self) }
+    mutating func vec() -> V3 { let x = float(), y = float(), z = float(); return V3(x, y, z) }
+    mutating func list() -> [Int] { let n = int(); return (0..<n).map { _ in int() } }
+}
+
+struct Part {
+    let color: UIColor
+    let texture: Int
+    let index: [Int32]
+}
+
+/// Everything read from the converted Boeing 737-800 file.
+struct Airframe {
+    var nodes: [V3] = [], mass: [Float] = [], frame: [(Int, Int)] = []
+    var beams: [Beam] = [], wings: [Wing] = []
+    var thrustR: [Int] = [], thrustL: [Int] = [], engR: [Int] = [], engL: [Int] = []
+    var gear: [Int] = [], fwdA: [Int] = [], fwdB: [Int] = [], side: [Int] = []
+    var verts: [V3] = [], normals: [V3] = [], uv: [CGPoint] = []
+    var bindIndex: [SIMD4<Int32>] = [], bindWeight: [SIMD4<Float>] = []
+    var parts: [Part] = []
+
+    static let shared = Airframe()
+
+    init() {
+        guard let url = Bundle.main.url(forResource: "b737", withExtension: "bin"),
+              let data = try? Data(contentsOf: url) else { fatalError("b737.bin is missing") }
+        var r = Reader(data: data)
+        _ = r.read(UInt32.self)
+        let nn = r.int(), nb = r.int(), nw = r.int(), nv = r.int(), nm = r.int()
+        for _ in 0..<nn {
+            nodes.append(r.vec()); mass.append(r.float())
+            _ = r.int()
+            let a = r.int(), b = r.int()
+            frame.append((a, b))
+        }
+        for _ in 0..<nb {
+            let a = r.int(), b = r.int()
+            let k = r.float(), c = r.float(), give = r.float(), snap = r.float()
+            let d = simd_distance(nodes[a], nodes[b])
+            beams.append(Beam(a: a, b: b, k: k, c: c, give: give, snap: snap, orig: d, rest: d))
+        }
+        for _ in 0..<nw {
+            let n = [r.int(), r.int(), r.int(), r.int()]
+            let area = r.float(), inc = r.float()
+            let ctl = r.vec()
+            wings.append(Wing(n: n, area: area, inc: inc, ctl: ctl, sign: r.float()))
+        }
+        thrustR = r.list(); thrustL = r.list(); engR = r.list(); engL = r.list()
+        gear = r.list(); fwdA = r.list(); fwdB = r.list(); side = r.list()
+        for _ in 0..<nv {
+            verts.append(r.vec()); normals.append(r.vec())
+            let u = r.float(), v = r.float()
+            uv.append(CGPoint(x: CGFloat(u), y: CGFloat(v)))
+        }
+        for _ in 0..<nv {
+            let i = r.read(SIMD4<UInt16>.self)
+            bindIndex.append(SIMD4<Int32>(Int32(i.x), Int32(i.y), Int32(i.z), Int32(i.w)))
+        }
+        for _ in 0..<nv { bindWeight.append(r.read(SIMD4<Float>.self)) }
+        for _ in 0..<nm {
+            let red = r.float(), green = r.float(), blue = r.float(), alpha = r.float()
+            let texture = Int(r.read(Int32.self))
+            let count = r.int()
+            var index = [Int32](repeating: 0, count: count)
+            for i in 0..<count { index[i] = r.read(Int32.self) }
+            let color = UIColor(red: CGFloat(red), green: CGFloat(green), blue: CGFloat(blue), alpha: CGFloat(alpha))
+            parts.append(Part(color: color, texture: texture, index: index))
+        }
+    }
+}
+
 struct Plane {
-    var pos: [V3] = [], vel: [V3] = [], force: [V3] = [], mass: [Float] = [], home: [V3] = []
+    var pos: [V3] = [], vel: [V3] = [], force: [V3] = [], mass: [Float] = []
     var beams: [Beam] = []
     var wings: [Wing] = []
-    var f: [[Int]] = []          // fuselage rings: BL, BR, TL, TR
     var gear: [Int] = []
-    var skin: [(tri: [Int], red: Bool)] = []
     var broken = 0
+    var mounts: [Int] = [0, 0]      // intact beams holding each engine
+    var mountsAtStart: [Int] = [0, 0]
+    let model = Airframe.shared
 
-    mutating func node(_ x: Float, _ y: Float, _ z: Float, _ m: Float) -> Int {
-        pos.append(V3(x, y, z)); vel.append(.zero); force.append(.zero); mass.append(m)
-        return pos.count - 1
+    init() {
+        pos = model.nodes
+        mass = model.mass
+        vel = [V3](repeating: .zero, count: pos.count)
+        force = vel
+        beams = model.beams
+        wings = model.wings
+        gear = model.gear
+        countMounts()
+        mountsAtStart = mounts
     }
 
-    mutating func beam(_ a: Int, _ b: Int, _ k: Float = 4e5, _ c: Float = 900,
-                       _ give: Float = 0.015, _ snap: Float = 0.15) {
-        if a == b || beams.contains(where: { ($0.a == a && $0.b == b) || ($0.a == b && $0.b == a) }) { return }
-        let d = simd_distance(pos[a], pos[b])
-        beams.append(Beam(a: a, b: b, k: k, c: c, give: give, snap: snap, orig: d, rest: d))
-    }
-
-    mutating func quad(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ red: Bool) {
-        skin.append((tri: [a, b, c], red: red))
-        skin.append((tri: [a, c, d], red: red))
-    }
-
-    mutating func panel(_ n: [Int], _ area: Float, _ inc: Float, _ ctl: V3, _ up: V3) {
-        var w = Wing(n: n, area: area, inc: inc, ctl: ctl)
-        let (_, normal) = axes(w)
-        w.sign = simd_dot(normal, up) > 0 ? 1 : -1
-        wings.append(w)
+    mutating func countMounts() {
+        let engines = [Set(model.engR), Set(model.engL)]
+        mounts = [0, 0]
+        for b in beams where b.ok {
+            for e in 0..<2 where engines[e].contains(b.a) != engines[e].contains(b.b) { mounts[e] += 1 }
+        }
     }
 
     func axes(_ w: Wing) -> (V3, V3) {
@@ -150,7 +227,8 @@ struct Plane {
     }
     var forward: V3 {
         var d = V3.zero
-        for j in 0..<4 { d += pos[f[0][j]] - pos[f[3][j]] }
+        for i in model.fwdA { d += pos[i] }
+        for i in model.fwdB { d -= pos[i] }
         return simd_normalize(d)
     }
     var bend: Float {
@@ -192,7 +270,7 @@ struct Plane {
             if abs(a) < 0.3 { cl = 4.5 * a }
             else if abs(a) < 1.2 { cl = (a > 0 ? 1.35 : -1.35) * max(0.25, 1 - (abs(a) - 0.3) * 2.5) }
             else { cl = sin(2 * a) * 0.8 }
-            var cd: Float = 0.015 + 0.06 * cl * cl
+            var cd: Float = 0.015 + 0.05 * cl * cl
             if abs(a) > 0.3 { cd += 1.2 * sin(a) * sin(a) }
             let vu = v / speed
             var lift = n - vu * simd_dot(n, vu)
@@ -203,10 +281,11 @@ struct Plane {
         }
 
         let fw = forward
-        let thrust = broken < 12 ? throttle * 4500 : 0
-        for i in f[0] { force[i] += fw * (thrust / 4) }
+        for (e, nodes) in [model.thrustR, model.thrustL].enumerated() where mounts[e] * 2 > mountsAtStart[e] {
+            for i in nodes { force[i] += fw * (throttle * 120000 / Float(nodes.count)) }
+        }
 
-        let drag: Float = 0.36 / Float(pos.count)
+        let drag: Float = 2.4 / Float(pos.count)
         for i in pos.indices {
             force[i] -= vel[i] * (simd_length(vel[i]) * drag)
             vel[i] += force[i] * (dt / mass[i])
@@ -283,7 +362,7 @@ final class World {
         func outside(_ cx: Float, _ cz: Float, _ hx: Float, _ hz: Float) -> Float {
             hypot(max(abs(x - cx) - hx, 0), max(abs(z - cz) - hz, 0))
         }
-        let flat = min(outside(0, 0, 800, 200), outside(900, -900, 550, 450))
+        let flat = min(outside(0, 0, 1900, 200), outside(900, -900, 550, 450))
         let blend = min(flat / 700, 1)
         let rolling: Float = 45 * sin(x * 0.0031) * cos(z * 0.0027)
         let ripple: Float = 25 * sin((x + z) * 0.0063)
@@ -315,10 +394,10 @@ final class World {
             }
         }
         buildTerrain()
-        slab(0, 0.05, 0, 1100, 0.05, 40, .darkGray, solid: false)
-        for k in -10...10 { slab(Float(k) * 50, 0.12, 0, 22, 0.02, 1.2, .white, solid: false) }
-        for k in 0..<4 { slab(-300 + Float(k) * 60, 6, 90, 36, 12, 30, .systemOrange) }
-        slab(350, 20, 100, 10, 40, 10, .systemRed)
+        slab(0, -0.01, 0, 3200, 0.06, 60, .darkGray, solid: false)
+        for k in -31...31 { slab(Float(k) * 50, 0.03, 0, 24, 0.02, 1.5, .white, solid: false) }
+        for k in 0..<4 { slab(-900 + Float(k) * 60, 6, 120, 36, 12, 30, .systemOrange) }
+        slab(350, 20, 130, 10, 40, 10, .systemRed)
         for i in 0..<9 {
             for j in 0..<8 {
                 let h = Float.random(in: 15...90)
@@ -349,7 +428,7 @@ final class World {
         var planted = 0
         while planted < 700 {
             let x = Float.random(in: -2800...2800), z = Float.random(in: -2800...2800)
-            if abs(x) < 900 && abs(z) < 160 { continue }
+            if abs(x) < 1950 && abs(z) < 200 { continue }
             if x > 400 && x < 1350 && z > -1350 && z < -500 { continue }
             let y = ground(x, z).h
             let a = SCNNode(geometry: trunk), b = SCNNode(geometry: crown)
@@ -416,7 +495,8 @@ final class Game: NSObject, ObservableObject {
     private var plane = Plane()
     private let planeNode = SCNNode()
     private var dots: [SCNNode] = []
-    private var wheels: [SCNNode] = []
+    private let skin = Skin()
+    private let beamNode = SCNNode()
     private var link: CADisplayLink?
     private var last: CFTimeInterval = 0
     private var bank: Float = 0
@@ -449,7 +529,7 @@ final class Game: NSObject, ObservableObject {
         camera.camera?.fieldOfView = 65
         scene.rootNode.addChildNode(camera)
 
-        let dot = SCNSphere(radius: 0.07)
+        let dot = SCNSphere(radius: 0.14)
         dot.segmentCount = 6
         dot.firstMaterial?.diffuse.contents = UIColor.yellow
         for _ in plane.pos {
@@ -457,13 +537,8 @@ final class Game: NSObject, ObservableObject {
             scene.rootNode.addChildNode(n)
             dots.append(n)
         }
-        let tire = SCNSphere(radius: 0.25)
-        tire.firstMaterial?.diffuse.contents = UIColor.black
-        for _ in plane.gear {
-            let n = SCNNode(geometry: tire)
-            scene.rootNode.addChildNode(n)
-            wheels.append(n)
-        }
+        planeNode.addChildNode(skin.node)
+        planeNode.addChildNode(beamNode)
         spawn(air: false)
         link = CADisplayLink(target: self, selector: #selector(frame))
         link?.add(to: .main, forMode: .common)
@@ -471,14 +546,14 @@ final class Game: NSObject, ObservableObject {
 
     func spawn(air: Bool) {
         plane = Plane()
-        let offset = air ? V3(-700, 220, 0) : V3(-480, 1.3, 0)
+        let offset = air ? V3(-1500, 300, 0) : V3(-1450, 0.05, 0)
         for i in plane.pos.indices {
             plane.pos[i] += offset
-            if air { plane.vel[i] = V3(45, 0, 0) }
+            if air { plane.vel[i] = V3(100, 0, 0) }
         }
         throttle = air ? 0.7 : 0
         look = V3(1, 0, 0)
-        camera.simdPosition = plane.center + V3(-16, 5, 0)
+        camera.simdPosition = plane.center + V3(-62, 14, 0)
     }
 
     @objc private func frame(_ l: CADisplayLink) {
@@ -488,7 +563,7 @@ final class Game: NSObject, ObservableObject {
 
         var lo = plane.pos[0], hi = plane.pos[0]
         for p in plane.pos { lo = simd_min(lo, p); hi = simd_max(hi, p) }
-        lo -= V3(repeating: 6); hi += V3(repeating: 6)
+        lo -= V3(repeating: 8); hi += V3(repeating: 8)
         let near = world.boxes.filter {
             $0.lo.x < hi.x && $0.hi.x > lo.x && $0.lo.y < hi.y && $0.hi.y > lo.y && $0.lo.z < hi.z && $0.hi.z > lo.z
         }
@@ -496,23 +571,25 @@ final class Game: NSObject, ObservableObject {
         while bank >= dt {
             var roll = stickX
             if abs(roll) < 0.05 {
-                let r = plane.f[3][1], q = plane.f[3][0]
+                let q = plane.model.side[0], r = plane.model.side[1]
                 let across = plane.pos[r] - plane.pos[q]
                 let width = max(simd_length(across), 0.1)
                 let rate = (plane.vel[r].y - plane.vel[q].y) / width
-                roll = max(-1, min(1, 1.5 * asin(max(-1, min(1, across.y / width))) + 0.5 * rate))
+                roll = max(-1, min(1, 1.5 * asin(max(-1, min(1, across.y / width))) + 1.2 * rate))
             }
             plane.step(stick: V3(stickY, roll, rudder), throttle: throttle, brake: brake, world: world, near: near)
             bank -= dt
         }
+        plane.countMounts()
         if !plane.center.x.isFinite { spawn(air: false) }
         draw()
     }
 
     private func draw() {
         for (i, n) in dots.enumerated() { n.simdPosition = plane.pos[i]; n.isHidden = !debug }
-        for (i, n) in wheels.enumerated() { n.simdPosition = plane.pos[plane.gear[i]] }
-        planeNode.geometry = debug ? beamGeometry() : skinGeometry()
+        skin.node.isHidden = debug
+        beamNode.isHidden = !debug
+        if debug { beamNode.geometry = beamGeometry() } else { skin.update(plane) }
 
         let c = plane.center
         let v = plane.velocity
@@ -521,17 +598,34 @@ final class Game: NSObject, ObservableObject {
         if simd_length(v) < 8 && plane.broken > 0 { dir = look }
         if simd_length(dir) > 0.1 { look = simd_normalize(simd_mix(look, simd_normalize(dir), V3(repeating: 0.08))) }
         var want: V3
-        if cameraMode == 0 { want = c - look * 16 + V3(0, 4.5, 0) }
-        else if cameraMode == 1 { want = c + V3(3, 3, 15) }
-        else { want = c - look * 45 + V3(0, 18, 0) }
+        if cameraMode == 0 { want = c - look * 62 + V3(0, 14, 0) }
+        else if cameraMode == 1 { want = c + V3(8, 7, 52) }
+        else { want = c - look * 150 + V3(0, 55, 0) }
         want.y = max(want.y, world.ground(want.x, want.z).h + 1.5)
         camera.simdPosition = want
         camera.simdLook(at: c)
 
         frames += 1
+        selfTest()
         if frames % 6 == 0 {
             let alt = Int(c.y - world.ground(c.x, c.z).h)
             hud = "\(Int(simd_length(v) * 3.6)) km/h   alt \(max(alt, 0)) m   broken \(plane.broken)   bent \(Int(plane.bend * 100)) cm"
+        }
+    }
+
+    /// Used only by the automated check on GitHub (SELFTEST environment variable).
+    private func selfTest() {
+        guard ProcessInfo.processInfo.environment["SELFTEST"] != nil else { return }
+        let model = Airframe.shared
+        if frames == 2 {
+            let triangles = model.parts.reduce(0) { $0 + $1.index.count / 3 }
+            let textures = Set(model.parts.map { $0.texture }.filter { $0 >= 0 })
+            let found = textures.filter { Bundle.main.path(forResource: "b737_tex\($0)", ofType: "jpg") != nil }
+            print("SELFTEST loaded B737 nodes=\(model.nodes.count) beams=\(model.beams.count) vertices=\(model.verts.count) triangles=\(triangles) textures=\(found.count)/\(textures.count)")
+        }
+        if frames == 60 {
+            print("SELFTEST ran 60 frames broken=\(plane.broken) altitude=\(plane.center.y)")
+            fflush(stdout)
         }
     }
 
@@ -541,29 +635,6 @@ final class Game: NSObject, ObservableObject {
         m.isDoubleSided = true
         if !lit { m.lightingModel = .constant }
         return m
-    }
-
-    private func skinGeometry() -> SCNGeometry {
-        var verts: [SCNVector3] = [], normals: [SCNVector3] = []
-        var white: [Int32] = [], red: [Int32] = []
-        for s in plane.skin {
-            let t = s.tri
-            var torn = false
-            for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
-                if simd_distance(plane.pos[a], plane.pos[b]) > simd_distance(plane.home[a], plane.home[b]) * 1.35 + 0.1 { torn = true }
-            }
-            if torn { continue }
-            let p = t.map { plane.pos[$0] }
-            let cross = simd_cross(p[1] - p[0], p[2] - p[0])
-            let n = simd_length(cross) > 0.0001 ? simd_normalize(cross) : V3(0, 1, 0)
-            for q in p {
-                if s.red { red.append(Int32(verts.count)) } else { white.append(Int32(verts.count)) }
-                verts.append(SCNVector3(q))
-                normals.append(SCNVector3(n))
-            }
-        }
-        return mesh([SCNGeometrySource(vertices: verts), SCNGeometrySource(normals: normals)],
-                    .triangles, [(white, material(.white)), (red, material(.systemRed))])
     }
 
     private func mesh(_ sources: [SCNGeometrySource], _ type: SCNGeometryPrimitiveType,
@@ -587,6 +658,132 @@ final class Game: NSObject, ObservableObject {
         }
         return mesh([SCNGeometrySource(vertices: verts)], .line,
                     [(fine, material(.green, lit: false)), (bent, material(.red, lit: false))])
+    }
+}
+
+// MARK: - Textured skin bound to the nodes
+
+final class Skin {
+    let node = SCNNode()
+    private let model = Airframe.shared
+    private var materials: [SCNMaterial] = []
+    private var elements: [SCNGeometryElement] = []
+    private var elementMaterials: [SCNMaterial] = []
+    private var restBasis: [simd_float3x3] = []
+    private var turn: [simd_float3x3] = []
+    private var verts: [V3]
+    private var normals: [V3]
+    private let uvSource: SCNGeometrySource
+    private var tornAt = -1
+    private var frames = 0
+
+    init() {
+        verts = model.verts
+        normals = model.normals
+        uvSource = SCNGeometrySource(textureCoordinates: model.uv)
+        turn = [simd_float3x3](repeating: matrix_identity_float3x3, count: model.nodes.count)
+        for i in model.nodes.indices { restBasis.append(basis(model.nodes, i)) }
+        for p in model.parts {
+            let m = SCNMaterial()
+            m.lightingModel = .blinn
+            m.isDoubleSided = true
+            m.diffuse.contents = p.color
+            if p.texture >= 0, let path = Bundle.main.path(forResource: "b737_tex\(p.texture)", ofType: "jpg"),
+               let image = UIImage(contentsOfFile: path) {
+                m.diffuse.contents = image
+                m.diffuse.wrapS = .repeat
+                m.diffuse.wrapT = .repeat
+            }
+            materials.append(m)
+        }
+        rebuildElements(model.nodes, torn: false)
+    }
+
+    private func basis(_ p: [V3], _ i: Int) -> simd_float3x3 {
+        let (a, b) = model.frame[i]
+        let u = simd_normalize(p[a] - p[i])
+        var w = simd_cross(u, p[b] - p[i])
+        w = simd_length(w) > 0.0001 ? simd_normalize(w) : V3(0, 0, 1)
+        return simd_float3x3(u, simd_cross(w, u), w)
+    }
+
+    private func rebuildElements(_ now: [V3], torn: Bool) {
+        elements = []
+        elementMaterials = []
+        for (k, part) in model.parts.enumerated() {
+            var index = part.index
+            if torn {
+                var keep: [Int32] = []
+                keep.reserveCapacity(index.count)
+                var t = 0
+                while t + 2 < index.count {
+                    let a = Int(index[t]), b = Int(index[t + 1]), c = Int(index[t + 2])
+                    if holds(a, b) && holds(b, c) && holds(c, a) {
+                        keep.append(index[t]); keep.append(index[t + 1]); keep.append(index[t + 2])
+                    }
+                    t += 3
+                }
+                index = keep
+            }
+            if index.isEmpty { continue }
+            elements.append(SCNGeometryElement(indices: index, primitiveType: .triangles))
+            elementMaterials.append(materials[k])
+        }
+    }
+
+    private func holds(_ a: Int, _ b: Int) -> Bool {
+        let rest = simd_distance(model.verts[a], model.verts[b])
+        return simd_distance(verts[a], verts[b]) < rest * 1.8 + 0.6
+    }
+
+    func update(_ plane: Plane) {
+        for i in plane.pos.indices { turn[i] = basis(plane.pos, i) * restBasis[i].transpose }
+
+        let count = verts.count
+        let chunk = count / 6 + 1
+        let pos = plane.pos
+        let rest = model.nodes
+        let turn = self.turn
+        let model = self.model
+        verts.withUnsafeMutableBufferPointer { outV in
+            normals.withUnsafeMutableBufferPointer { outN in
+                DispatchQueue.concurrentPerform(iterations: 6) { c in
+                    for v in (c * chunk)..<min((c + 1) * chunk, count) {
+                        let index = model.bindIndex[v]
+                        let weight = model.bindWeight[v]
+                        var p = V3.zero
+                        var n = V3.zero
+                        for j in 0..<4 where weight[j] > 0 {
+                            let k = Int(index[j])
+                            p += (pos[k] + turn[k] * (model.verts[v] - rest[k])) * weight[j]
+                            n += (turn[k] * model.normals[v]) * weight[j]
+                        }
+                        outV[v] = p
+                        outN[v] = n
+                    }
+                }
+            }
+        }
+
+        frames += 1
+        if plane.broken == 0 && tornAt > 0 {
+            rebuildElements(pos, torn: false)
+            tornAt = 0
+        } else if plane.broken != max(tornAt, 0) && frames % 6 == 0 {
+            rebuildElements(pos, torn: true)
+            tornAt = plane.broken
+        }
+
+        let g = SCNGeometry(sources: [source(verts, .vertex), source(normals, .normal), uvSource], elements: elements)
+        g.materials = elementMaterials
+        node.geometry = g
+    }
+
+    private func source(_ values: [V3], _ kind: SCNGeometrySource.Semantic) -> SCNGeometrySource {
+        let data = values.withUnsafeBufferPointer { Data(buffer: $0) }
+        return SCNGeometrySource(data: data, semantic: kind, vectorCount: values.count,
+                                 usesFloatComponents: true, componentsPerVector: 3,
+                                 bytesPerComponent: 4, dataOffset: 0, dataStride: MemoryLayout<V3>.stride)
     }
 }
 
@@ -638,6 +835,7 @@ struct Hold: View {
 
 struct GameView: View {
     @StateObject var game = Game()
+    @State private var credits = false
 
     var body: some View {
         ZStack {
@@ -649,6 +847,7 @@ struct GameView: View {
                     Button("Camera") { game.cameraMode = (game.cameraMode + 1) % 3 }
                     Button("Nodes") { game.debug.toggle() }
                     Button("Slow-mo") { game.slow.toggle() }
+                    Button("Credits") { credits = true }
                 }
                 .buttonStyle(.borderedProminent)
                 Text(game.hud).font(.footnote.monospacedDigit().bold()).foregroundColor(.black)
@@ -675,6 +874,11 @@ struct GameView: View {
                 }
             }
             .padding()
+        }
+        .alert("Credits", isPresented: $credits) {
+            Button("OK") {}
+        } message: {
+            Text("\"Boeing 737-800\" by andriiharbut (sketchfab.com), licensed CC BY 4.0: creativecommons.org/licenses/by/4.0\nModified: converted, scaled, subdivided and attached to soft-body physics.")
         }
     }
 }
