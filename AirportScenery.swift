@@ -11,7 +11,7 @@ enum PDXGraphicsQuality {
     var shadowRadius: CGFloat { self == .high ? 5 : 2 }
     var ambientIntensity: CGFloat { self == .high ? 320 : 240 }
     var sunIntensity: CGFloat { self == .high ? 1050 : 800 }
-    var fogEnd: CGFloat { self == .high ? 620 : 430 }
+    var fogEnd: CGFloat { self == .high ? 5200 : 3200 }
 }
 
 enum PDXAirportScenery {
@@ -23,7 +23,7 @@ enum PDXAirportScenery {
         let horizon = UIColor(red: 0.66, green: 0.79, blue: 0.88, alpha: 1)
         scene.background.contents = makeSky()
         scene.fogColor = horizon
-        scene.fogStartDistance = quality == .high ? 190 : 135
+        scene.fogStartDistance = quality == .high ? 900 : 600
         scene.fogEndDistance = quality.fogEnd
         scene.lightingEnvironment.contents = makeSky()
         scene.lightingEnvironment.intensity = quality == .high ? 0.55 : 0.25
@@ -34,7 +34,7 @@ enum PDXAirportScenery {
         ambient.intensity = quality.ambientIntensity
         let ambientNode = SCNNode()
         ambientNode.light = ambient
-        scene.rootNode.addChildNode(ambientNode)
+        root.addChildNode(ambientNode)
 
         let sun = SCNLight()
         sun.type = .directional
@@ -47,81 +47,62 @@ enum PDXAirportScenery {
         sun.shadowColor = UIColor(white: 0.12, alpha: 0.32)
         sun.zNear = 1
         sun.zFar = 700
-        sunNode(sun, in: scene)
-        addSunDisc(root)
-        addTerrain(root, quality: quality)
+        sun.maximumShadowDistance = 250
+        let sunHolder = SCNNode()
+        sunHolder.light = sun
+        sunHolder.eulerAngles = SCNVector3(-Float.pi / 3, Float.pi / 5, 0)
+        root.addChildNode(sunHolder)
+        addTerrain(root)
 
-        let grass = pbr(UIColor(red: 0.16, green: 0.27, blue: 0.17, alpha: 1), roughness: 0.96)
         let asphalt = pbr(UIColor(white: 0.105, alpha: 1), roughness: 0.92)
         let concrete = pbr(UIColor(white: 0.43, alpha: 1), roughness: 0.84)
         let white = pbr(UIColor(white: 0.88, alpha: 1), roughness: 0.72)
-        let yellow = pbr(UIColor(red: 0.95, green: 0.68, blue: 0.08, alpha: 1), roughness: 0.7)
         let glass = pbr(UIColor(red: 0.12, green: 0.30, blue: 0.39, alpha: 1), roughness: 0.18, metalness: 0.38)
         let darkGlass = pbr(UIColor(red: 0.018, green: 0.045, blue: 0.065, alpha: 1), roughness: 0.12, metalness: 0.2)
 
-        // Paved surfaces share the collision height used by terrainHeight().
-        addBox(root, "Runway shoulder", V3(0, -0.035, 0), V3(270, 0.07, 29), concrete)
-        addBox(root, "PDX runway", V3(0, 0.025, 0), V3(260, 0.16, 24), asphalt)
-        addBox(root, "North taxiway", V3(4, 0.025, 22), V3(210, 0.12, 9), asphalt)
-        addBox(root, "South taxiway", V3(-35, 0.025, -26), V3(145, 0.12, 8), asphalt)
-        addBox(root, "Terminal apron", V3(18, 0.04, 37), V3(100, 0.10, 26), concrete)
-
-        // Crisp markings sit just above the asphalt to prevent depth fighting.
+        // Runway 10R/28L: 11,000 ft x 150 ft at 4.5 m per unit. The other runways,
+        // taxiways and aprons come from the aerial photo.
+        addBox(root, "Runway shoulder", V3(0, -0.035, 0), V3(752, 0.07, 14), concrete)
+        addBox(root, "PDX runway", V3(0, 0.025, 0), V3(745, 0.16, 10.2), asphalt)
         for side: Float in [-1, 1] {
-            addBox(root, "Runway edge stripe", V3(0, 0.112, side * 11.25), V3(258, 0.025, 0.22), white)
-            for i in 0..<8 {
-                let x = -116 + Float(i) * 2.2
-                addBox(root, "Threshold stripe", V3(x, 0.115, side * (3.2 + Float(i % 4) * 1.65)), V3(1.0, 0.025, 0.82), white)
-            }
-            for i in 0..<5 {
-                for lane in 0..<3 {
-                    addBox(root, "Touchdown zone marking", V3(-84 + Float(i) * 4.4, 0.116, side * (2.0 + Float(lane) * 1.55)), V3(2.6, 0.026, 0.43), white)
+            addBox(root, "Runway edge stripe", V3(0, 0.112, side * 4.7), V3(741, 0.025, 0.2), white)
+            for end: Float in [-1, 1] {
+                for lane in 0..<4 {
+                    addBox(root, "Threshold stripe", V3(end * 364, 0.115, side * (0.8 + Float(lane) * 1.0)), V3(7, 0.025, 0.5), white)
                 }
+                addBox(root, "Aiming point", V3(end * 305, 0.116, side * 2.2), V3(10, 0.025, 1.3), white)
             }
-            for i in 0..<44 {
-                let x = -126 + Float(i) * 5.85
-                addLamp(root, name: "White runway edge light", position: V3(x, 0.14, side * 14.6), color: UIColor(white: 0.92, alpha: 1), radius: 0.095)
-            }
-        }
-        for i in 0..<26 {
-            addBox(root, "Runway centerline dash", V3(-94 + Float(i) * 7.4, 0.116, 0), V3(3.2, 0.025, 0.22), white)
-        }
-        for i in 0..<8 {
-            addBox(root, "Taxiway centerline", V3(-78 + Float(i) * 22, 0.105, 22), V3(7, 0.025, 0.16), yellow)
-        }
-        for side: Float in [-1, 1] {
-            for i in 0..<24 {
-                addLamp(root, name: "Blue taxiway edge light", position: V3(-100 + Float(i) * 8.5, 0.13, 22 + side * 5.3), color: UIColor(red: 0.12, green: 0.32, blue: 1, alpha: 1), radius: 0.075)
+            for i in 0...56 {
+                addLamp(root, name: "White runway edge light", position: V3(-370 + Float(i) * 13.2, 0.14, side * 5.8), color: UIColor(white: 0.92, alpha: 1), radius: 0.12)
             }
         }
-        for i in 0..<8 {
-            addLamp(root, name: "Green threshold light", position: V3(-126, 0.14, -7 + Float(i) * 2), color: .green, radius: 0.09)
-            addLamp(root, name: "Red runway end light", position: V3(126, 0.14, -7 + Float(i) * 2), color: .red, radius: 0.09)
+        for i in 0..<60 {
+            addBox(root, "Runway centerline dash", V3(-348 + Float(i) * 11.8, 0.116, 0), V3(6.5, 0.025, 0.22), white)
+        }
+        for i in 0..<9 {
+            addLamp(root, name: "Green threshold light", position: V3(-374, 0.14, -4.8 + Float(i) * 1.2), color: .green, radius: 0.14)
+            addLamp(root, name: "Red runway end light", position: V3(374, 0.14, -4.8 + Float(i) * 1.2), color: .red, radius: 0.14)
         }
 
+        // Terminal massing, placed approximately where the PDX terminal stands.
+        let terminal = SCNNode()
+        terminal.simdPosition = V3(94, 0, -155)
+        root.addChildNode(terminal)
         // Multi-part terminal massing with glass facade, piers, roof and jet bridges.
-        addBox(root, "Terminal concourse glass", V3(42, 3.2, 55), V3(62, 6.4, 8), glass)
-        addBox(root, "Terminal roof", V3(42, 6.55, 55), V3(65, 0.48, 9.5), concrete)
-        addBox(root, "Terminal lower facade", V3(42, 0.85, 55), V3(63, 1.7, 8.5), darkGlass)
+        addBox(terminal, "Terminal concourse glass", V3(42, 3.2, 55), V3(62, 6.4, 8), glass)
+        addBox(terminal, "Terminal roof", V3(42, 6.55, 55), V3(65, 0.48, 9.5), concrete)
+        addBox(terminal, "Terminal lower facade", V3(42, 0.85, 55), V3(63, 1.7, 8.5), darkGlass)
         for x in stride(from: 12.0 as Float, through: 72.0, by: 6.0) {
-            addBox(root, "Terminal mullion", V3(x, 3.2, 50.88), V3(0.16, 6.1, 0.16), concrete)
+            addBox(terminal, "Terminal mullion", V3(x, 3.2, 50.88), V3(0.16, 6.1, 0.16), concrete)
         }
         for x in [12.0 as Float, 28, 48, 68] {
-            addBox(root, "Concourse pier", V3(x, 2.5, 47), V3(2.0, 5.0, 18), concrete)
+            addBox(terminal, "Concourse pier", V3(x, 2.5, 47), V3(2.0, 5.0, 18), concrete)
         }
         for x in [8.0 as Float, 27, 47, 67] {
-            addBox(root, "Jet bridge", V3(x, 3.0, 43), V3(7, 1.8, 3.2), glass)
-            addBox(root, "Jet bridge support", V3(x, 1.45, 43), V3(0.35, 2.9, 0.35), concrete)
+            addBox(terminal, "Jet bridge", V3(x, 3.0, 43), V3(7, 1.8, 3.2), glass)
+            addBox(terminal, "Jet bridge support", V3(x, 1.45, 43), V3(0.35, 2.9, 0.35), concrete)
         }
 
-        addTrees(root, grass: grass, quality: quality)
-    }
-
-    private static func sunNode(_ light: SCNLight, in scene: SCNScene) {
-        let node = SCNNode()
-        node.light = light
-        node.eulerAngles = SCNVector3(-Float.pi / 3, Float.pi / 5, 0)
-        scene.rootNode.addChildNode(node)
     }
 
     private static func makeSky() -> UIImage {
@@ -141,92 +122,77 @@ enum PDXAirportScenery {
         return UIGraphicsGetImageFromCurrentImageContext() ?? UIImage()
     }
 
-    private static func addSunDisc(_ root: SCNNode) {
-        let material = SCNMaterial()
-        material.diffuse.contents = UIColor.clear
-        material.emission.contents = UIColor(red: 1, green: 0.78, blue: 0.43, alpha: 1)
-        material.lightingModel = .constant
-        let sphere = SCNSphere(radius: 8)
-        sphere.firstMaterial = material
-        let node = SCNNode(geometry: sphere)
-        node.name = "Sun disc"
-        node.simdPosition = V3(180, 125, -260)
-        root.addChildNode(node)
-    }
+    /// Real elevation around PDX (USGS 3DEP), 321 x 321 samples over 24 km.
+    private static let heights: [Float] = {
+        guard let url = Bundle.main.url(forResource: "pdx_height", withExtension: "bin"),
+              let data = try? Data(contentsOf: url), data.count == 4 + 321 * 321 * 4 else {
+            print("TERRAIN missing")
+            return [Float](repeating: 0.10, count: 321 * 321)
+        }
+        print("TERRAIN loaded")
+        return data.withUnsafeBytes { raw in
+            (0..<(321 * 321)).map { raw.loadUnaligned(fromByteOffset: 4 + $0 * 4, as: Float.self) }
+        }
+    }()
+    private static let cells = 320
+    private static let cellSize: Float = 24000.0 / 4.5 / 320.0
+
+    private static func height(_ i: Int, _ j: Int) -> Float { heights[j * (cells + 1) + i] }
 
     static func terrainHeight(_ x: Float, _ z: Float) -> Float {
-        let runway = abs(z) < 15.0 && abs(x) < 138.0
-        let northTaxi = abs(z - 22.0) < 5.5 && abs(x) < 112.0
-        let southTaxi = abs(z + 26.0) < 5.0 && x > -110.0 && x < 40.0
-        let apron = x > -34.0 && x < 70.0 && z > 23.0 && z < 51.0
-        if runway || northTaxi || southTaxi || apron { return 0.10 }
-        return 0.65 * sin(x * 0.018) * cos(z * 0.026) + 0.28 * sin((x + z) * 0.043)
+        let half = Float(cells) / 2
+        let gx = min(max(x / cellSize + half, 0), Float(cells) - 0.001)
+        let gz = min(max(z / cellSize + half, 0), Float(cells) - 0.001)
+        let i = Int(gx), j = Int(gz)
+        let u = gx - Float(i), v = gz - Float(j)
+        let a = height(i, j), b = height(i + 1, j), c = height(i, j + 1), d = height(i + 1, j + 1)
+        if u + v < 1 { return a + (b - a) * u + (c - a) * v }
+        return d + (c - d) * (1 - u) + (b - d) * (1 - v)
     }
 
-    private static func addTerrain(_ root: SCNNode, quality: PDXGraphicsQuality) {
-        let count = quality.terrainSegments
-        let minX: Float = -250, maxX: Float = 250, minZ: Float = -125, maxZ: Float = 125
-        var vertices: [SCNVector3] = []
-        var indices: [Int32] = []
-        vertices.reserveCapacity(count * count)
-        indices.reserveCapacity((count - 1) * (count - 1) * 6)
-        for row in 0..<count {
-            let z = minZ + (maxZ - minZ) * Float(row) / Float(count - 1)
-            for col in 0..<count {
-                let x = minX + (maxX - minX) * Float(col) / Float(count - 1)
-                vertices.append(SCNVector3(x, terrainHeight(x, z) - 0.10, z))
-            }
-        }
-        for row in 0..<(count - 1) {
-            for col in 0..<(count - 1) {
-                let i = Int32(row * count + col), j = i + Int32(count)
-                indices.append(contentsOf: [i, j, i + 1, i + 1, j, j + 1])
-            }
-        }
-        let mesh = SCNGeometry(sources: [SCNGeometrySource(vertices: vertices)], elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)])
-        mesh.firstMaterial = pbr(UIColor(red: 0.17, green: 0.27, blue: 0.16, alpha: 1), roughness: 0.98)
-        mesh.firstMaterial?.isDoubleSided = true
-        let terrain = SCNNode(geometry: mesh)
-        terrain.name = "Rolling airport terrain"
-        root.addChildNode(terrain)
-    }
-
-    private static func addTrees(_ root: SCNNode, grass: SCNMaterial, quality: PDXGraphicsQuality) {
-        let bark = pbr(UIColor(red: 0.22, green: 0.13, blue: 0.075, alpha: 1), roughness: 0.95)
-        let foliage = [
-            grass,
-            pbr(UIColor(red: 0.10, green: 0.23, blue: 0.15, alpha: 1), roughness: 0.96),
-            pbr(UIColor(red: 0.20, green: 0.32, blue: 0.19, alpha: 1), roughness: 0.96)
-        ]
-        let trunkGeometry = SCNCylinder(radius: 0.22, height: 1)
-        trunkGeometry.firstMaterial = bark
-        let crownGeometry = SCNCone(topRadius: 0, bottomRadius: 1, height: 1)
-        crownGeometry.firstMaterial = foliage[0]
-        var index = 0
-        for x in stride(from: -124.0 as Float, through: 124.0, by: quality.treeStride == 1 ? 8 : 16) {
-            for z: Float in [-62, 76] {
-                let height = 5.5 + Float((index * 7) % 6)
-                let scale = 1.0 + Float((index * 3) % 4) * 0.12
-                let tree = SCNNode()
-                tree.name = "PNW conifer"
-                let trunk = SCNNode(geometry: trunkGeometry)
-                trunk.simdScale = V3(1, height * 0.42, 1)
-                trunk.simdPosition = V3(0, height * 0.21, 0)
-                tree.addChildNode(trunk)
-                for tier in 0..<3 {
-                    let cone = SCNNode(geometry: crownGeometry.copy() as? SCNGeometry)
-                    cone.geometry?.firstMaterial = foliage[(index + tier) % foliage.count]
-                    let tierHeight = height * (0.55 - Float(tier) * 0.12)
-                    cone.simdScale = V3((1.45 - Float(tier) * 0.22) * scale, tierHeight, (1.45 - Float(tier) * 0.22) * scale)
-                    cone.simdPosition = V3(0, height * (0.48 + Float(tier) * 0.16), 0)
-                    tree.addChildNode(cone)
+    /// The middle 80 x 80 cells carry the sharp photo; the rest carry the wide one.
+    private static func addTerrain(_ root: SCNNode) {
+        let inner = 120..<200
+        for (name, sharp) in [("pdx_inner", true), ("pdx_outer", false)] {
+            let first = sharp ? 120 : 0
+            let span = sharp ? 80 : cells
+            var vertices: [SCNVector3] = []
+            var uvs: [CGPoint] = []
+            var indices: [Int32] = []
+            for row in 0...span {
+                for col in 0...span {
+                    let i = first + col, j = first + row
+                    let x = (Float(i) - Float(cells) / 2) * cellSize
+                    let z = (Float(j) - Float(cells) / 2) * cellSize
+                    vertices.append(SCNVector3(x, height(i, j) - 0.12, z))
+                    uvs.append(CGPoint(x: CGFloat(col) / CGFloat(span), y: CGFloat(row) / CGFloat(span)))
                 }
-                tree.simdPosition = V3(x, terrainHeight(x, z), z)
-                tree.eulerAngles.y = Float(index % 9) * 0.13
-                tree.eulerAngles.z = Float(index % 5 - 2) * 0.018
-                root.addChildNode(tree)
-                index += 1
             }
+            for row in 0..<span {
+                for col in 0..<span {
+                    if !sharp && inner.contains(col) && inner.contains(row) { continue }
+                    let a = Int32(row * (span + 1) + col), c = a + Int32(span + 1)
+                    indices.append(contentsOf: [a, c, a + 1, a + 1, c, c + 1])
+                }
+            }
+            let mesh = SCNGeometry(sources: [SCNGeometrySource(vertices: vertices), SCNGeometrySource(textureCoordinates: uvs)],
+                                   elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)])
+            let material = SCNMaterial()
+            material.lightingModel = .constant
+            if let path = Bundle.main.path(forResource: name, ofType: "jpg"), let image = UIImage(contentsOfFile: path) {
+                material.diffuse.contents = image
+                print("TERRAIN texture \(name) \(Int(image.size.width))px")
+            } else {
+                material.diffuse.contents = UIColor(red: 0.17, green: 0.27, blue: 0.16, alpha: 1)
+            }
+            material.diffuse.mipFilter = .linear
+            material.diffuse.maxAnisotropy = 8
+            material.isDoubleSided = true
+            mesh.firstMaterial = material
+            let node = SCNNode(geometry: mesh)
+            node.name = name
+            node.castsShadow = false
+            root.addChildNode(node)
         }
     }
 

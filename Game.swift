@@ -343,6 +343,8 @@ final class Game: NSObject, ObservableObject {
         scene.rootNode.addChildNode(planeNode)
         camera.camera = SCNCamera()
         camera.camera?.fieldOfView = 62
+        camera.camera?.zNear = 0.5
+        camera.camera?.zFar = 9000
         scene.rootNode.addChildNode(camera)
         let dot=SCNSphere(radius:0.07); dot.firstMaterial?.diffuse.contents=UIColor.yellow
         for _ in plane.pos { let n=SCNNode(geometry:dot); scene.rootNode.addChildNode(n); dots.append(n) }
@@ -358,12 +360,12 @@ final class Game: NSObject, ObservableObject {
         plane=Plane(variant: aircraft)
         // Derive ground clearance from the complete structural envelope instead
         // of a fixed offset that can sink or suspend different aircraft variants.
-        let x:Float = air ? -70 : -115
+        let x:Float = air ? -420 : -350
         let z:Float = 0
         let surface = world.ground(x,z).h
         let lowest = plane.pos.map(\.y).min() ?? 0
         let clearance:Float = 0.08
-        let y:Float = air ? 22 : (surface + clearance - lowest)
+        let y:Float = air ? 45 : (surface + clearance - lowest)
         let offset=V3(x,y,z)
         for i in plane.pos.indices {
             plane.pos[i] += offset
@@ -465,7 +467,7 @@ struct Hold: View {
 struct GameView:View {
     @StateObject var game=Game()
     var body:some View {
-        ZStack { SceneContainer(game:game).ignoresSafeArea(); VStack { HStack { Button("737"){game.aircraft = .boeing737800; game.spawn(air:false)}; Button("A321"){game.aircraft = .airbusA321; game.spawn(air:false)}; Button("Air"){game.spawn(air:true)}; Button("Graphics: \(game.highGraphics ? "High" : "Low")"){game.highGraphics.toggle()}; Button("Nodes"){game.debug.toggle()}; Button("Slow-mo"){game.slow.toggle()} }.buttonStyle(.borderedProminent); Text(game.hud).font(.footnote.monospacedDigit().bold()); Spacer(); HStack(alignment:.bottom) { Hold(label:"◀"){game.rudder = $0 ? 1 : 0}; Hold(label:"▶"){game.rudder = $0 ? -1 : 0}; Hold(label:"BRK"){game.brake = $0}; Button("Throttle +"){game.throttle=min(1,game.throttle+0.1)}.buttonStyle(.borderedProminent); Button("Throttle -"){game.throttle=max(0,game.throttle-0.1)}.buttonStyle(.borderedProminent); Spacer(); Stick{ x,y in game.stickX=x; game.stickY=y } } }.padding() }
+        ZStack { SceneContainer(game:game).ignoresSafeArea(); VStack { HStack { Button("737"){game.aircraft = .boeing737800; game.spawn(air:false)}; Button("A321"){game.aircraft = .airbusA321; game.spawn(air:false)}; Button("Air"){game.spawn(air:true)}; Button("Graphics: \(game.highGraphics ? "High" : "Low")"){game.highGraphics.toggle()}; Button("Nodes"){game.debug.toggle()}; Button("Slow-mo"){game.slow.toggle()} }.buttonStyle(.borderedProminent); Text(game.hud).font(.footnote.monospacedDigit().bold()); Text("Imagery and elevation: USDA, USGS The National Map").font(.caption2).foregroundColor(.white).shadow(radius:2); Spacer(); HStack(alignment:.bottom) { Hold(label:"◀"){game.rudder = $0 ? 1 : 0}; Hold(label:"▶"){game.rudder = $0 ? -1 : 0}; Hold(label:"BRK"){game.brake = $0}; Button("Throttle +"){game.throttle=min(1,game.throttle+0.1)}.buttonStyle(.borderedProminent); Button("Throttle -"){game.throttle=max(0,game.throttle-0.1)}.buttonStyle(.borderedProminent); Spacer(); Stick{ x,y in game.stickX=x; game.stickY=y } } }.padding() }
     }
 }
 @main struct CrashApp:App { var body:some Scene { WindowGroup { GameView().statusBar(hidden:true) } } }

@@ -8,6 +8,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Download PDX terrain and imagery (USGS, public domain)
+        run: |
+          python3 -m venv venv && ./venv/bin/pip install -q numpy pillow
+          mkdir -p assets && ./venv/bin/python tools/fetch_pdx.py assets
+          ls -l assets
+
       - name: Compile iOS app
         shell: bash
         run: |
@@ -21,6 +27,7 @@ jobs:
             -framework SwiftUI -framework SceneKit -framework UIKit -framework QuartzCore \
             -o build/Payload/PlaneCrash.app/PlaneCrash
           cp Info.plist build/Payload/PlaneCrash.app/Info.plist
+          cp assets/pdx_* build/Payload/PlaneCrash.app/
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${GITHUB_RUN_NUMBER}" build/Payload/PlaneCrash.app/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.0.${GITHUB_RUN_NUMBER}" build/Payload/PlaneCrash.app/Info.plist
 
@@ -55,6 +62,34 @@ jobs:
           echo "IPA bytes: $(stat -f %z build/PlaneCrash.ipa)"
           shasum -a 256 build/PlaneCrash.ipa
 
+      - name: Launch test in iPhone simulator
+        timeout-minutes: 15
+        run: |
+          mkdir -p sim/PlaneCrash.app
+          xcrun -sdk iphonesimulator swiftc -parse-as-library -O -target x86_64-apple-ios15.0-simulator Game.swift AirportScenery.swift -o sim/PlaneCrash.app/PlaneCrash
+          cp Info.plist assets/pdx_* sim/PlaneCrash.app/
+          plutil -replace CFBundleSupportedPlatforms -json '["iPhoneSimulator"]' sim/PlaneCrash.app/Info.plist
+          DEV=$(xcrun simctl list devices available | grep -E "iPhone 1[5-7]" | head -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl boot "$DEV" && xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl install "$DEV" sim/PlaneCrash.app
+          xcrun simctl launch --console-pty "$DEV" com.ewhathesigma.planecrash > run.log 2>&1 &
+          sleep 90
+          cat run.log
+          xcrun simctl io "$DEV" screenshot screenshot.png
+          grep -q "TERRAIN loaded" run.log
+          grep -q "TERRAIN texture pdx_inner" run.log
+          xcrun simctl spawn "$DEV" launchctl list | grep -q com.ewhathesigma.planecrash
+          echo "SIM app still running"
+          xcrun simctl shutdown "$DEV"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: previews
+          path: |
+            screenshot.png
+            pdx_preview.jpg
+
       - uses: actions/upload-artifact@v4
         with:
           name: PlaneCrash-IPA
@@ -62,13 +97,13 @@ jobs:
           if-no-files-found: error
 
       - name: Publish release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/claude/step1-flight-controls'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/claude/pdx-terrain'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="step1-${GITHUB_RUN_NUMBER}"
+          TAG="pdx-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" build/PlaneCrash.ipa \
             --prerelease \
             --target "${GITHUB_SHA}" \
-            --title "Plane Crash flight controls (${TAG})" \
-            --notes "Unsigned arm64 iOS IPA. Requires signing with a personal Apple development account before installation. CI validates bundle structure, executable architecture, required app symbols, and package integrity. Device launch and flight behavior have not yet been verified."
+            --title "Plane Crash with real PDX terrain (${TAG})" \
+            --notes "Real terrain and aerial imagery around PDX. Imagery and elevation: USDA, USGS The National Map (public domain). Unsigned IPA. Not tested on a real iPhone."
