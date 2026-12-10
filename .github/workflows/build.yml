@@ -4,38 +4,70 @@ permissions:
   contents: write
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Compile and package
+
+      - name: Compile iOS app
+        shell: bash
         run: |
-          mkdir -p Payload/PlaneCrash.app
-          xcrun -sdk iphoneos swiftc -parse-as-library -O -target arm64-apple-ios15.0 Game.swift AirportScenery.swift -framework SwiftUI -framework SceneKit -framework UIKit -framework QuartzCore -o Payload/PlaneCrash.app/PlaneCrash
-          cp Info.plist Payload/PlaneCrash.app/
-          zip -r PlaneCrash.ipa Payload
-      - name: Verify IPA
+          set -euo pipefail
+          test -s Game.swift
+          test -s AirportScenery.swift
+          test -s Info.plist
+          mkdir -p build/Payload/PlaneCrash.app
+          xcrun --sdk iphoneos swiftc -parse-as-library -O -target arm64-apple-ios15.0 \
+            Game.swift AirportScenery.swift \
+            -framework SwiftUI -framework SceneKit -framework UIKit -framework QuartzCore \
+            -o build/Payload/PlaneCrash.app/PlaneCrash
+          cp Info.plist build/Payload/PlaneCrash.app/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${GITHUB_RUN_NUMBER}" build/Payload/PlaneCrash.app/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.0.${GITHUB_RUN_NUMBER}" build/Payload/PlaneCrash.app/Info.plist
+
+      - name: Validate app bundle and package
+        shell: bash
         run: |
-          unzip -tq PlaneCrash.ipa
-          mkdir check && unzip -q PlaneCrash.ipa -d check
-          A=check/Payload/PlaneCrash.app
-          echo "VERIFY files"; find check -type f -exec stat -f "VERIFY %z %N" {} \;
-          echo "VERIFY ipa_bytes $(stat -f %z PlaneCrash.ipa) sha256 $(shasum -a 256 PlaneCrash.ipa | cut -c1-64)"
-          file $A/PlaneCrash | sed 's/^/VERIFY /'
-          echo "VERIFY arch $(lipo -archs $A/PlaneCrash)"
-          vtool -show-build $A/PlaneCrash | sed 's/^/VERIFY /'
-          plutil -lint $A/Info.plist | sed 's/^/VERIFY /'
-          plutil -p $A/Info.plist | sed 's/^/VERIFY /'
-          otool -L $A/PlaneCrash | grep -E "SceneKit|SwiftUI|UIKit" | sed 's/^/VERIFY /'
-          codesign -dv $A/PlaneCrash 2>&1 | sed 's/^/VERIFY /' || true
-          test -f $A/embedded.mobileprovision && echo "VERIFY profile present" || echo "VERIFY profile none"
-          nm $A/PlaneCrash | xcrun swift-demangle > symbols.txt
-          for n in Plane World Game GameView Beam Wing; do echo "VERIFY symbols $n $(grep -cE "PlaneCrash\.$n([^A-Za-z]|$)" symbols.txt)"; done
+          set -euo pipefail
+          APP=build/Payload/PlaneCrash.app
+          test -s "$APP/PlaneCrash"
+          test -s "$APP/Info.plist"
+          plutil -lint "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist" | grep -qx PlaneCrash
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist" | grep -q '^com.ewhathesigma.planecrash$'
+          /usr/libexec/PlistBuddy -c 'Print :CFBundlePackageType' "$APP/Info.plist" | grep -qx APPL
+          file "$APP/PlaneCrash" | grep -q 'Mach-O 64-bit executable arm64'
+          lipo -verify_arch arm64 "$APP/PlaneCrash"
+          vtool -show-build "$APP/PlaneCrash" | grep -q 'platform IOS'
+          nm "$APP/PlaneCrash" | xcrun swift-demangle > build/symbols.txt
+          for symbol in 'PlaneCrash.Plane' 'PlaneCrash.Game' 'PlaneCrash.GameView' 'PlaneCrash.PDXAirportScenery'; do
+            grep -Fq "$symbol" build/symbols.txt || { echo "Missing expected symbol: $symbol"; exit 1; }
+          done
+          # No signing profile is supplied by this public workflow. The result is intentionally unsigned.
+          codesign -dv "$APP/PlaneCrash" 2>&1 || true
+          mkdir -p build/package
+          ditto -c -k --sequesterRsrc --keepParent build/Payload build/PlaneCrash.ipa
+          unzip -tq build/PlaneCrash.ipa
+          mkdir build/verify
+          unzip -q build/PlaneCrash.ipa -d build/verify
+          cmp "$APP/Info.plist" build/verify/Payload/PlaneCrash.app/Info.plist
+          cmp "$APP/PlaneCrash" build/verify/Payload/PlaneCrash.app/PlaneCrash
+          echo "Uncompressed executable bytes: $(stat -f %z "$APP/PlaneCrash")"
+          echo "IPA bytes: $(stat -f %z build/PlaneCrash.ipa)"
+          shasum -a 256 build/PlaneCrash.ipa
+
       - uses: actions/upload-artifact@v4
         with:
-          name: PlaneCrash
-          path: PlaneCrash.ipa
+          name: PlaneCrash-IPA
+          path: build/PlaneCrash.ipa
+          if-no-files-found: error
+
       - name: Publish release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/feature/aircraft-pdx-scenery')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.0.${{ github.run_number }}" PlaneCrash.ipa --target "${{ github.sha }}" --title "Plane Crash 1.0.${{ github.run_number }}" --notes "Unsigned IPA: sign and install with AltStore, SideStore or Sideloadly. Includes PDX scenery and aircraft/graphics selectors. Unsigned build; not yet tested on a device."
+          TAG="v1.0.${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" build/PlaneCrash.ipa \
+            --target "${GITHUB_SHA}" \
+            --title "Plane Crash ${TAG}" \
+            --notes "Unsigned arm64 iOS IPA. Requires signing with a personal Apple development account before installation. CI validates bundle structure, executable architecture, required app symbols, and package integrity. Device launch and flight behavior have not yet been verified."
