@@ -8,6 +8,7 @@ enum PDXAirportScenery {
     static func install(in scene: SCNScene) {
         let root = SCNNode(); root.name = "PDX Airport scenery"
         scene.rootNode.addChildNode(root)
+        addTerrain(root)
 
         let grass = material(UIColor(red: 0.19, green: 0.30, blue: 0.18, alpha: 1))
         let asphalt = material(UIColor(white: 0.16, alpha: 1))
@@ -17,11 +18,11 @@ enum PDXAirportScenery {
         let glass = material(UIColor(red: 0.20, green: 0.42, blue: 0.52, alpha: 1))
 
         // The playable strip is centered on the current spawn point (world x axis).
-        addBox(root, "PDX runway 10L-28R", V3(0, -0.10, 0), V3(260, 0.16, 24), asphalt)
-        addBox(root, "Runway shoulder", V3(0, -0.19, 0), V3(270, 0.08, 29), concrete)
-        addBox(root, "North taxiway", V3(4, -0.095, 22), V3(210, 0.12, 9), asphalt)
-        addBox(root, "South taxiway", V3(-35, -0.095, -26), V3(145, 0.12, 8), asphalt)
-        addBox(root, "Terminal apron", V3(18, -0.08, 37), V3(100, 0.10, 26), concrete)
+        addBox(root, "PDX runway 10L-28R", V3(0, 0.02, 0), V3(260, 0.16, 24), asphalt)
+        addBox(root, "Runway shoulder", V3(0, -0.07, 0), V3(270, 0.08, 29), concrete)
+        addBox(root, "North taxiway", V3(4, 0.025, 22), V3(210, 0.12, 9), asphalt)
+        addBox(root, "South taxiway", V3(-35, 0.025, -26), V3(145, 0.12, 8), asphalt)
+        addBox(root, "Terminal apron", V3(18, 0.04, 37), V3(100, 0.10, 26), concrete)
         addBox(root, "Terminal concourse", V3(42, 3.2, 55), V3(62, 6.4, 8), glass)
         addBox(root, "Terminal roof", V3(42, 6.5, 55), V3(64, 0.5, 9), concrete)
         addBox(root, "Terminal pier", V3(5, 2.4, 47), V3(8, 4.8, 22), concrete)
@@ -63,6 +64,46 @@ enum PDXAirportScenery {
                 let c = SCNNode(geometry: crown); c.simdPosition = V3(x, 5.3, z); root.addChildNode(c)
             }
         }
+    }
+
+
+    /// Shared collision/render height: flat paved airport surfaces surrounded by gently rolling terrain.
+    static func terrainHeight(_ x: Float, _ z: Float) -> Float {
+        let runway = abs(z) < 15.0 && abs(x) < 138.0
+        let northTaxi = abs(z - 22.0) < 5.5 && abs(x) < 112.0
+        let southTaxi = abs(z + 26.0) < 5.0 && x > -110.0 && x < 40.0
+        let apron = x > -34.0 && x < 70.0 && z > 23.0 && z < 51.0
+        if runway || northTaxi || southTaxi || apron { return 0 }
+        return 0.65 * sin(x * 0.018) * cos(z * 0.026) + 0.28 * sin((x + z) * 0.043)
+    }
+
+    private static func addTerrain(_ root: SCNNode) {
+        let count = 81
+        let minX: Float = -250, maxX: Float = 250
+        let minZ: Float = -125, maxZ: Float = 125
+        var vertices: [SCNVector3] = []
+        var indices: [Int32] = []
+        for row in 0..<count {
+            let z = minZ + (maxZ - minZ) * Float(row) / Float(count - 1)
+            for col in 0..<count {
+                let x = minX + (maxX - minX) * Float(col) / Float(count - 1)
+                vertices.append(SCNVector3(x, terrainHeight(x, z) - 0.10, z))
+            }
+        }
+        for row in 0..<(count - 1) {
+            for col in 0..<(count - 1) {
+                let i = Int32(row * count + col), j = i + Int32(count)
+                indices.append(contentsOf: [i, j, i + 1, i + 1, j, j + 1])
+            }
+        }
+        let source = SCNGeometrySource(vertices: vertices)
+        let element = SCNGeometryElement(indices: indices, primitiveType: .triangles)
+        let mesh = SCNGeometry(sources: [source], elements: [element])
+        mesh.firstMaterial = material(UIColor(red: 0.19, green: 0.30, blue: 0.18, alpha: 1))
+        mesh.firstMaterial?.isDoubleSided = true
+        let terrain = SCNNode(geometry: mesh)
+        terrain.name = "Rolling airport terrain"
+        root.addChildNode(terrain)
     }
 
     private static func material(_ color: UIColor) -> SCNMaterial {
