@@ -62,12 +62,13 @@ jobs:
           if-no-files-found: error
 
       - name: Publish release
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/feature/aircraft-pdx-scenery')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/claude/step1-flight-controls'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v1.0.${GITHUB_RUN_NUMBER}"
+          TAG="step1-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" build/PlaneCrash.ipa \
+            --prerelease \
             --target "${GITHUB_SHA}" \
-            --title "Plane Crash ${TAG}" \
+            --title "Plane Crash flight controls (${TAG})" \
             --notes "Unsigned arm64 iOS IPA. Requires signing with a personal Apple development account before installation. CI validates bundle structure, executable architecture, required app symbols, and package integrity. Device launch and flight behavior have not yet been verified."
