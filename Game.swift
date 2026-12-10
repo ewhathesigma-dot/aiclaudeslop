@@ -77,6 +77,7 @@ struct Plane {
 
         // Keep each wing's root nodes available for its engine pylon connections.
         var wingRootLE: [Int] = [], wingRootTE: [Int] = [], wingRootMid: [Int] = []
+        var wingPylonLE: [Int] = [], wingPylonTE: [Int] = [], wingPylonMid: [Int] = []
         // Swept/tapered wings, with structural spars and skin on both sides.
         for side in [-1,1] {
             let stations: [Float] = [0.62,1.55,2.65,3.62,3.98]
@@ -91,6 +92,7 @@ struct Plane {
                 beam(le[i],te[i],5e5,900,0.02); beam(le[i],mid[i]); beam(mid[i],te[i])
             }
             wingRootLE.append(le[0]); wingRootTE.append(te[0]); wingRootMid.append(mid[0])
+            wingPylonLE.append(le[1]); wingPylonTE.append(te[1]); wingPylonMid.append(mid[1])
             for i in 0..<(stations.count-1) {
                 for (a,b) in [(le[i],le[i+1]),(te[i],te[i+1]),(mid[i],mid[i+1]),(le[i],te[i+1]),(te[i],le[i+1])] { beam(a,b,5e5,900,0.02) }
                 let n=[le[i],le[i+1],te[i+1],te[i]]
@@ -99,7 +101,10 @@ struct Plane {
                 panel(n,span*(c0+c1)*0.5,0.045,V3(0,Float(side)*0.12,0),V3(0,1,0))
                 quad(le[i],le[i+1],mid[i+1],mid[i]); quad(mid[i],mid[i+1],te[i+1],te[i])
                 // Wing-root ribs tie both spars into the fuselage; outer ribs close the tip.
-                if i == 0 { for q in f[4]+f[5]+f[6] { beam(le[i],q,3e5,700,0.02); beam(te[i],q,3e5,700,0.02) } }
+                if i == 0 {
+                    let sideNodes = side < 0 ? [f[4][0],f[4][2],f[5][0],f[5][2],f[6][0],f[6][2]] : [f[4][1],f[4][3],f[5][1],f[5][3],f[6][1],f[6][3]]
+                    for q in sideNodes { beam(le[i],q,3e5,700,0.02); beam(te[i],q,3e5,700,0.02) }
+                }
             }
         }
 
@@ -122,9 +127,17 @@ struct Plane {
                 if i+1<rings.count { for j in 0..<8 { beam(rings[i][j],rings[i+1][j],2.7e5,600,0.025); beam(rings[i][j],rings[i+1][(j+1)%8],2.7e5,600,0.025); quad(rings[i][j],rings[i+1][j],rings[i+1][(j+1)%8],rings[i][(j+1)%8]) } }
             }
             // Engine pylons connect the nacelle to the wing's front/rear spars.
-            let rootLE = wingRootLE[engineIndex], rootTE = wingRootTE[engineIndex], rootMid = wingRootMid[engineIndex]
-            beam(rings[1][0],rootLE,2e5,500,0.025); beam(rings[2][0],rootTE,2e5,500,0.025)
-            for q in [rootLE,rootTE,rootMid] { beam(rings[1][0],q,2e5,500,0.025) }
+            let pylonTop = node(-0.02,-0.27,z,1.8)
+            let pylonFront = node(0.48,-0.27,z,1.2)
+            let pylonRear = node(-0.43,-0.27,z,1.2)
+            beam(pylonTop,pylonFront,1.8e5,450,0.025); beam(pylonTop,pylonRear,1.8e5,450,0.025)
+            beam(pylonFront,pylonRear,1.8e5,450,0.025)
+            beam(pylonFront,wingPylonLE[engineIndex],2.0e5,500,0.025)
+            beam(pylonRear,wingPylonTE[engineIndex],2.0e5,500,0.025)
+            beam(pylonTop,wingPylonMid[engineIndex],2.0e5,500,0.025)
+            beam(pylonTop,rings[1][0],1.8e5,450,0.025)
+            beam(pylonFront,rings[1][0],1.8e5,450,0.025)
+            beam(pylonRear,rings[2][0],1.8e5,450,0.025)
         }
 
         // Horizontal stabilizer, with a tapered planform on each side.
@@ -150,7 +163,7 @@ struct Plane {
         let gearSpecs: [(Float,Float,[Int])] = [
             (3.35,0,[f[2][0],f[2][1],f[3][0],f[3][1]]),
             (-0.62,-0.88,[f[4][0],f[5][0],f[4][2],wingRootLE[0]]),
-            (-0.62,0.88,[f[4][1],f[5][1],f[4][3],wingRootLE[0]])
+            (-0.62,0.88,[f[4][1],f[5][1],f[4][3],wingRootLE[1]])
         ]
         for (x,z,anchors) in gearSpecs {
             let g=node(x,-0.92,z,3); gear.append(g)
@@ -300,6 +313,13 @@ final class Game: NSObject, ObservableObject {
         }
         throttle=air ? 0.7:0
         stickX=0; stickY=0; rudder=0; brake=false
+        bank=0; last=0
+        planeNode.geometry=nil
+        while dots.count > plane.pos.count { dots.removeLast().removeFromParentNode() }
+        while dots.count < plane.pos.count {
+            let dot=SCNSphere(radius:0.07); dot.firstMaterial?.diffuse.contents=UIColor.yellow
+            let n=SCNNode(geometry:dot); scene.rootNode.addChildNode(n); dots.append(n)
+        }
     }
     @objc private func frame(_ l:CADisplayLink) {
         if last==0 { last=l.timestamp }; bank += Float(min(l.timestamp-last,0.034))*(slow ? 0.15:1); last=l.timestamp
