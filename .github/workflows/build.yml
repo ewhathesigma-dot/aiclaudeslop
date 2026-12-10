@@ -1,5 +1,7 @@
 name: Build IPA
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: macos-15-intel
@@ -32,3 +34,8 @@ jobs:
         with:
           name: PlaneCrash
           path: PlaneCrash.ipa
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.0.${{ github.run_number }}" PlaneCrash.ipa --target "${{ github.sha }}" --title "Plane Crash 1.0.${{ github.run_number }}" --notes "Unsigned IPA: sign and install with AltStore, SideStore or Sideloadly. No PDX scenery yet. Not yet tested on a device."
