@@ -154,7 +154,8 @@ struct Plane {
         if variant == .airbusA321 {
             for i in pos.indices { pos[i].x *= variant.fuselageScale }
         }
-        home = pos\n    }
+        home = pos
+    }
 
     var center: V3 { var c=V3.zero,m:Float=0; for i in pos.indices { c += pos[i]*mass[i]; m += mass[i] }; return c/m }
     var velocity: V3 { var v=V3.zero,m:Float=0; for i in vel.indices { v += vel[i]*mass[i]; m += mass[i] }; return v/m }
