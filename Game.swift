@@ -57,6 +57,7 @@ struct Plane {
             let tl=node(xs[i],tops[i],-widths[i],m), tr=node(xs[i],tops[i],widths[i],m)
             f.append([bl,br,tl,tr])
         }
+        let fuselageNodeEnd = pos.count
         for i in f.indices {
             let p=f[i]
             for j in 0..<4 { beam(p[j],p[(j+1)%4]); if i+1 < f.count { beam(p[j],f[i+1][j]) } }
@@ -124,6 +125,7 @@ struct Plane {
         }
 
         // Horizontal stabilizer, with a tapered planform on each side.
+        let tailNodeStart = pos.count
         for side in [-1,1] {
             let s=Float(side), rootZ=s*0.18, tipZ=s*1.52
             let rl=node(-3.05,0.08,rootZ,4), rt=node(-4.15,0.08,rootZ,3)
@@ -139,7 +141,9 @@ struct Plane {
         for i in 6...9 { beam(v0,f[i][3],2e5,350,0.02); beam(v1,f[i][3],2e5,350,0.02) }
         quad(v0,v2,v3,v1,true)
 
+        let tailNodeEnd = pos.count
         // Nose gear and two main gear attachment assemblies beneath the belly/wing roots.
+        let gearNodeStart = pos.count
         let gearSpecs: [(Float,Float,[Int])] = [
             (3.35,0,[f[2][0],f[2][1],f[3][0],f[3][1]]),
             (-0.62,-0.88,[f[4][0],f[5][0],f[4][2],wingRootLE[0]]),
@@ -150,9 +154,19 @@ struct Plane {
             for a in anchors { beam(g,a,6e4,900,0.07,0.35) }
             for a in anchors.prefix(2) { beam(a,anchors[anchors.count-1],8e4,500,0.05,0.30) }
         }
-        // The A321 variant uses a longer fuselage proportion while keeping the same deformable solver.
+        let gearNodeEnd = pos.count
+
+        // A321 proportions: lengthen the fuselage, tail and gear stations only.
+        // Keep wing planform and engine span/chord unchanged. All points remain
+        // in the existing node-and-beam solver.
         if variant == .airbusA321 {
-            for i in pos.indices { pos[i].x *= variant.fuselageScale }
+            for i in 0..<fuselageNodeEnd {
+                pos[i].x *= variant.fuselageLengthScale
+                pos[i].z *= variant.fuselageWidthScale
+                pos[i].y *= variant.fuselageHeightScale
+            }
+            for i in tailNodeStart..<tailNodeEnd { pos[i].x *= variant.fuselageLengthScale }
+            for i in gearNodeStart..<gearNodeEnd { pos[i].x *= variant.fuselageLengthScale }
         }
         home = pos
     }
