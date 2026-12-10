@@ -86,7 +86,7 @@ struct Plane {
                 mid.append(node((leading+trailing)*0.5,-0.08,zz,i == 0 ? 5 : 2))
                 beam(le[i],te[i],5e5,900,0.02); beam(le[i],mid[i]); beam(mid[i],te[i])
             }
-            wingRootLE.append(le[0]); wingRootTE.append(te[0]); wingRootMid.append(mid[0])
+            wingRootLE.append(wingRootLE[0]); wingRootTE.append(te[0]); wingRootMid.append(mid[0])
             for i in 0..<(stations.count-1) {
                 for (a,b) in [(le[i],le[i+1]),(te[i],te[i+1]),(mid[i],mid[i+1]),(le[i],te[i+1]),(te[i],le[i+1])] { beam(a,b,5e5,900,0.02) }
                 let n=[le[i],le[i+1],te[i+1],te[i]]
@@ -142,8 +142,8 @@ struct Plane {
         // Nose gear and two main gear attachment assemblies beneath the belly/wing roots.
         let gearSpecs: [(Float,Float,[Int])] = [
             (3.35,0,[f[2][0],f[2][1],f[3][0],f[3][1]]),
-            (-0.62,-0.88,[f[4][0],f[5][0],f[4][2],le[0]]),
-            (-0.62,0.88,[f[4][1],f[5][1],f[4][3],le[0]])
+            (-0.62,-0.88,[f[4][0],f[5][0],f[4][2],wingRootLE[0]]),
+            (-0.62,0.88,[f[4][1],f[5][1],f[4][3],wingRootLE[0]])
         ]
         for (x,z,anchors) in gearSpecs {
             let g=node(x,-0.92,z,3); gear.append(g)
