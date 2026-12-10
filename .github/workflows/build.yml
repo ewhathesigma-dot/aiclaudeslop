@@ -32,6 +32,7 @@ jobs:
           cat run.log
           grep -q "SELFTEST loaded B737" run.log
           grep -q "SELFTEST ran 60 frames broken=0" run.log
+          xcrun simctl shutdown "$DEV"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -59,8 +60,8 @@ jobs:
           name: PlaneCrash
           path: PlaneCrash.ipa
       - name: Publish release
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/claude/737-model'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.0.${{ github.run_number }}" PlaneCrash.ipa --target "${{ github.sha }}" --title "Plane Crash 1.0.${{ github.run_number }}" --notes "Boeing 737-800 by andriiharbut (CC BY 4.0, modified). Unsigned IPA: sign and install with AltStore, SideStore or Sideloadly. No A321 or PDX scenery. Not yet tested on a real iPhone."
+          gh release create "737-model-${{ github.run_number }}" PlaneCrash.ipa --prerelease --target "${{ github.sha }}" --title "Plane Crash with 737-800 model (${{ github.run_number }})" --notes "Boeing 737-800 by andriiharbut (CC BY 4.0, modified). Unsigned IPA: sign and install with AltStore, SideStore or Sideloadly. No A321 or PDX scenery. Not yet tested on a real iPhone."
