@@ -122,5 +122,8 @@ enum AircraftVariant: String, CaseIterable, Identifiable {
     case boeing737800 = "Boeing 737-800"
     case airbusA321 = "Airbus A321"
     var id: String { rawValue }
-    var fuselageScale: Float { self == .airbusA321 ? 1.12 : 1.0 }
+    // Approximate dimensional ratios relative to the 737-800.
+    var fuselageLengthScale: Float { self == .airbusA321 ? 44.51 / 39.50 : 1.0 }
+    var fuselageWidthScale: Float { self == .airbusA321 ? 3.95 / 3.76 : 1.0 }
+    var fuselageHeightScale: Float { self == .airbusA321 ? 4.14 / 4.01 : 1.0 }
 }
