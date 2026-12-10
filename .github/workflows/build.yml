@@ -10,7 +10,7 @@ jobs:
       - name: Compile and package
         run: |
           mkdir -p Payload/PlaneCrash.app
-          xcrun -sdk iphoneos swiftc -parse-as-library -O -target arm64-apple-ios15.0 Game.swift -o Payload/PlaneCrash.app/PlaneCrash
+          xcrun -sdk iphoneos swiftc -parse-as-library -O -target arm64-apple-ios15.0 Game.swift AirportScenery.swift -o Payload/PlaneCrash.app/PlaneCrash
           cp Info.plist Payload/PlaneCrash.app/
           zip -r PlaneCrash.ipa Payload
       - name: Verify IPA
@@ -38,4 +38,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.0.${{ github.run_number }}" PlaneCrash.ipa --target "${{ github.sha }}" --title "Plane Crash 1.0.${{ github.run_number }}" --notes "Unsigned IPA: sign and install with AltStore, SideStore or Sideloadly. No PDX scenery yet. Not yet tested on a device."
+          gh release create "v1.0.${{ github.run_number }}" PlaneCrash.ipa --target "${{ github.sha }}" --title "Plane Crash 1.0.${{ github.run_number }}" --notes "Unsigned IPA: sign and install with AltStore, SideStore or Sideloadly. Includes procedural PDX airport scenery. Unsigned build; not yet tested on a device."
