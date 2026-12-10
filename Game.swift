@@ -150,7 +150,11 @@ struct Plane {
             for a in anchors { beam(g,a,6e4,900,0.07,0.35) }
             for a in anchors.prefix(2) { beam(a,anchors[anchors.count-1],8e4,500,0.05,0.30) }
         }
-        // The A321 variant uses a longer fuselage proportion while keeping the same deformable solver.\n        if variant == .airbusA321 { for i in pos.indices { pos[i].x *= 1.12 } }\n        home=pos\n    }
+        // The A321 variant uses a longer fuselage proportion while keeping the same deformable solver.
+        if variant == .airbusA321 {
+            for i in pos.indices { pos[i].x *= variant.fuselageScale }
+        }
+        home = pos\n    }
 
     var center: V3 { var c=V3.zero,m:Float=0; for i in pos.indices { c += pos[i]*mass[i]; m += mass[i] }; return c/m }
     var velocity: V3 { var v=V3.zero,m:Float=0; for i in vel.indices { v += vel[i]*mass[i]; m += mass[i] }; return v/m }
