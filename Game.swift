@@ -86,7 +86,7 @@ struct Plane {
                 mid.append(node((leading+trailing)*0.5,-0.08,zz,i == 0 ? 5 : 2))
                 beam(le[i],te[i],5e5,900,0.02); beam(le[i],mid[i]); beam(mid[i],te[i])
             }
-            wingRootLE.append(wingRootLE[0]); wingRootTE.append(te[0]); wingRootMid.append(mid[0])
+            wingRootLE.append(le[0]); wingRootTE.append(te[0]); wingRootMid.append(mid[0])
             for i in 0..<(stations.count-1) {
                 for (a,b) in [(le[i],le[i+1]),(te[i],te[i+1]),(mid[i],mid[i+1]),(le[i],te[i+1]),(te[i],le[i+1])] { beam(a,b,5e5,900,0.02) }
                 let n=[le[i],le[i+1],te[i+1],te[i]]
@@ -201,7 +201,9 @@ final class Game: NSObject, ObservableObject {
     @Published var throttle:Float=0
     var stickX:Float=0,stickY:Float=0,rudder:Float=0,brake=false,debug=false,cameraMode=0,slow=false
     let scene=SCNScene(); let camera=SCNNode(); let world=World()
-    @Published var aircraft: AircraftVariant = .boeing737800\n    private var plane=Plane(); private let planeNode=SCNNode(); private var dots:[SCNNode]=[]; private var link:CADisplayLink?
+    @Published var aircraft: AircraftVariant = .boeing737800
+    @Published var highGraphics = true
+    private var plane=Plane(); private let planeNode=SCNNode(); private var dots:[SCNNode]=[]; private var link:CADisplayLink?
     private var last:CFTimeInterval=0,bank:Float=0
     override init() {
         super.init(); PDXAirportScenery.install(in: scene); scene.rootNode.addChildNode(planeNode); camera.camera=SCNCamera(); scene.rootNode.addChildNode(camera)
@@ -237,12 +239,12 @@ final class Game: NSObject, ObservableObject {
 struct SceneContainer:UIViewRepresentable {
     let game:Game
     func makeUIView(context:Context)->SCNView { let v=SCNView(); v.scene=game.scene; v.pointOfView=game.camera; v.rendersContinuously=true; v.antialiasingMode = .multisampling2X; return v }
-    func updateUIView(_ uiView:SCNView,context:Context){}
+    func updateUIView(_ uiView:SCNView,context:Context){ uiView.antialiasingMode = game.highGraphics ? .multisampling4X : .none; uiView.preferredFramesPerSecond = game.highGraphics ? 60 : 30; uiView.showsStatistics = false }
 }
 struct GameView:View {
     @StateObject var game=Game()
     var body:some View {
-        ZStack { SceneContainer(game:game).ignoresSafeArea(); VStack { HStack { Button("737"){game.aircraft = .boeing737800; game.spawn(air:false)}; Button("A321"){game.aircraft = .airbusA321; game.spawn(air:false)}; Button("Air"){game.spawn(air:true)}; Button("Nodes"){game.debug.toggle()}; Button("Slow-mo"){game.slow.toggle()} }.buttonStyle(.borderedProminent); Text(game.hud).font(.footnote.monospacedDigit().bold()); Spacer(); HStack { Button("◀"){game.rudder=1}; Button("▶"){game.rudder = -1}; Button("BRK"){game.brake.toggle()}; Spacer(); Button("Throttle +"){game.throttle=min(1,game.throttle+0.1)}; Button("Throttle -"){game.throttle=max(0,game.throttle-0.1)} } }.padding() }
+        ZStack { SceneContainer(game:game).ignoresSafeArea(); VStack { HStack { Button("737"){game.aircraft = .boeing737800; game.spawn(air:false)}; Button("A321"){game.aircraft = .airbusA321; game.spawn(air:false)}; Button("Air"){game.spawn(air:true)}; Button("Graphics: \(game.highGraphics ? "High" : "Low")"){game.highGraphics.toggle()}; Button("Nodes"){game.debug.toggle()}; Button("Slow-mo"){game.slow.toggle()} }.buttonStyle(.borderedProminent); Text(game.hud).font(.footnote.monospacedDigit().bold()); Spacer(); HStack { Button("◀"){game.rudder=1}; Button("▶"){game.rudder = -1}; Button("BRK"){game.brake.toggle()}; Spacer(); Button("Throttle +"){game.throttle=min(1,game.throttle+0.1)}; Button("Throttle -"){game.throttle=max(0,game.throttle-0.1)} } }.padding() }
     }
 }
 @main struct CrashApp:App { var body:some Scene { WindowGroup { GameView().statusBar(hidden:true) } } }
