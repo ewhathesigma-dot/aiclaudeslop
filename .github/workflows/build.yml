@@ -36,7 +36,7 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist" | grep -q '^com.ewhathesigma.planecrash$'
           /usr/libexec/PlistBuddy -c 'Print :CFBundlePackageType' "$APP/Info.plist" | grep -qx APPL
           file "$APP/PlaneCrash" | grep -q 'Mach-O 64-bit executable arm64'
-          lipo -verify_arch arm64 "$APP/PlaneCrash"
+          lipo "$APP/PlaneCrash" -verify_arch arm64
           vtool -show-build "$APP/PlaneCrash" | grep -q 'platform IOS'
           nm "$APP/PlaneCrash" | xcrun swift-demangle > build/symbols.txt
           for symbol in 'PlaneCrash.Plane' 'PlaneCrash.Game' 'PlaneCrash.GameView' 'PlaneCrash.PDXAirportScenery'; do
