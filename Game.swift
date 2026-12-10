@@ -241,14 +241,25 @@ final class Game: NSObject, ObservableObject {
     var stickX:Float=0,stickY:Float=0,rudder:Float=0,brake=false,debug=false,cameraMode=0,slow=false
     let scene=SCNScene(); let camera=SCNNode(); let world=World()
     @Published var aircraft: AircraftVariant = .boeing737800
-    @Published var highGraphics = true
+    @Published var highGraphics = true { didSet { applyGraphicsQuality() } }
     private var plane=Plane(); private let planeNode=SCNNode(); private var dots:[SCNNode]=[]; private var link:CADisplayLink?
     private var last:CFTimeInterval=0,bank:Float=0
     override init() {
-        super.init(); PDXAirportScenery.install(in: scene); scene.rootNode.addChildNode(planeNode); camera.camera=SCNCamera(); scene.rootNode.addChildNode(camera)
+        super.init()
+        PDXAirportScenery.install(in: scene, quality: .high)
+        scene.rootNode.addChildNode(planeNode)
+        camera.camera = SCNCamera()
+        camera.camera?.fieldOfView = 62
+        scene.rootNode.addChildNode(camera)
         let dot=SCNSphere(radius:0.07); dot.firstMaterial?.diffuse.contents=UIColor.yellow
         for _ in plane.pos { let n=SCNNode(geometry:dot); scene.rootNode.addChildNode(n); dots.append(n) }
-        link=CADisplayLink(target:self,selector:#selector(frame(_:))); link?.add(to:.main,forMode:.common)
+        link=CADisplayLink(target:self,selector:#selector(frame(_:)))
+        link?.add(to:.main,forMode:.common)
+        spawn(air:false)
+    }
+    private func applyGraphicsQuality() {
+        scene.rootNode.childNode(withName: "PDX Airport scenery", recursively: false)?.removeFromParentNode()
+        PDXAirportScenery.install(in: scene, quality: highGraphics ? .high : .low)
     }
     func spawn(air:Bool) {
         plane=Plane(variant: aircraft)
@@ -284,7 +295,14 @@ final class Game: NSObject, ObservableObject {
     private func skinGeometry()->SCNGeometry {
         var v:[SCNVector3]=[], ix:[Int32]=[]
         for s in plane.skin { let p=s.tri.map{plane.pos[$0]}; let cross=simd_cross(p[1]-p[0],p[2]-p[0]); if simd_length(cross)<0.0001 { continue }; for q in p { v.append(SCNVector3(q)); ix.append(Int32(v.count-1)) } }
-        let g=SCNGeometry(sources:[SCNGeometrySource(vertices:v)],elements:[SCNGeometryElement(indices:ix,primitiveType:.triangles)]); g.firstMaterial=material(.white); return g
+        let g=SCNGeometry(sources:[SCNGeometrySource(vertices:v)],elements:[SCNGeometryElement(indices:ix,primitiveType:.triangles)]); let surface = SCNMaterial()
+        surface.lightingModel = .physicallyBased
+        surface.diffuse.contents = UIColor(red: 0.78, green: 0.80, blue: 0.82, alpha: 1)
+        surface.roughness.contents = 0.48
+        surface.metalness.contents = 0.12
+        surface.isDoubleSided = true
+        g.firstMaterial = surface
+        return g
     }
     private func beamGeometry()->SCNGeometry {
         let v=plane.pos.map{SCNVector3($0)}; var ix:[Int32]=[]
