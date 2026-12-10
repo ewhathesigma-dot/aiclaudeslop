@@ -193,7 +193,7 @@ struct Plane {
 
 final class World {
     let boxes:[Box]=[]
-    func ground(_ x:Float,_ z:Float)->(h:Float,n:V3) { (0,V3(0,1,0)) }
+    func ground(_ x:Float,_ z:Float)->(h:Float,n:V3) { (PDXAirportScenery.terrainHeight(x,z),V3(0,1,0)) }
 }
 
 final class Game: NSObject, ObservableObject {
