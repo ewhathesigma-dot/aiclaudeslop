@@ -21,6 +21,9 @@ struct Plane {
     var beams: [Beam] = [], wings: [Wing] = [], f: [[Int]] = [], gear: [Int] = []
     var skin: [(tri: [Int], red: Bool)] = []
     var broken = 0
+    // Permanent deformation and beam failure are disabled until a genuine
+    // high-energy impact or extreme structural overload occurs.
+    var crashed = false
 
     mutating func node(_ x: Float, _ y: Float, _ z: Float, _ m: Float) -> Int {
         pos.append(V3(x, y, z)); vel.append(.zero); force.append(.zero); mass.append(m)
@@ -201,9 +204,22 @@ struct Plane {
         for k in beams.indices where beams[k].ok {
             var b=beams[k]; let d=pos[b.b]-pos[b.a], len=max(simd_length(d),0.001), u=d/len
             let pull=u*(b.k*(len-b.rest)+b.c*simd_dot(vel[b.b]-vel[b.a],u)); force[b.a] += pull; force[b.b] -= pull
-            let strain=(len-b.rest)/b.rest
-            if abs(strain)>b.give { let limit=b.rest*(1+(strain>0 ? b.give : -b.give)); b.rest += (len-limit)*0.3 }
-            if abs(len-b.orig)/b.orig>b.snap || abs(strain)>0.2 { b.ok=false; broken += 1 }
+            let strain=(len-b.rest)/max(b.rest, 0.001)
+            // Extreme overload can itself initiate a crash state. Normal
+            // aerodynamic loading and gentle manoeuvres never alter rest lengths.
+            if abs(strain) > 0.38 || abs(len-b.orig)/max(b.orig, 0.001) > 0.42 {
+                crashed = true
+            }
+            if crashed {
+                if abs(strain)>b.give {
+                    let limit=b.rest*(1+(strain>0 ? b.give : -b.give))
+                    b.rest += (len-limit)*0.3
+                }
+                if abs(len-b.orig)/max(b.orig, 0.001)>b.snap || abs(strain)>0.2 {
+                    b.ok=false
+                    broken += 1
+                }
+            }
             beams[k]=b
         }
         for w in wings {
@@ -225,8 +241,13 @@ struct Plane {
         for i in pos.indices { let ground=world.ground(pos[i].x,pos[i].z); if pos[i].y<ground.h { pos[i].y=ground.h; contact(i,ground.n,V3(1,0,0),stick.z,brake) } }
     }
     mutating func contact(_ i:Int,_ n:V3,_ heading:V3,_ rudder:Float,_ brake:Bool) {
-        let vn=simd_dot(vel[i],n); if vn>=0 { return }; vel[i] -= n*vn
-        let hit = -vn, speed=simd_length(vel[i]); if speed>0 { vel[i] *= max(0,1-0.7*hit/speed) }
+        let vn=simd_dot(vel[i],n); if vn>=0 { return }
+        let hit = -vn
+        // A firm landing is not a crash. Only a high-energy contact enables
+        // permanent deformation and structural breakage.
+        if hit > 7.5 { crashed = true }
+        vel[i] -= n*vn
+        let speed=simd_length(vel[i]); if speed>0 { vel[i] *= max(0,1-0.7*hit/speed) }
     }
 }
 
