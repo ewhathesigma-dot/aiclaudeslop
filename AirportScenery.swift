@@ -8,6 +8,25 @@ enum PDXAirportScenery {
     static func install(in scene: SCNScene) {
         let root = SCNNode(); root.name = "PDX Airport scenery"
         scene.rootNode.addChildNode(root)
+        // Procedural daytime atmosphere and lightweight airport lighting.
+        scene.background.contents = UIColor(red: 0.34, green: 0.63, blue: 0.91, alpha: 1)
+        scene.fogColor = UIColor(red: 0.62, green: 0.76, blue: 0.87, alpha: 1)
+        scene.fogStartDistance = 150
+        scene.fogEndDistance = 520
+        let ambient = SCNLight()
+        ambient.type = .ambient
+        ambient.intensity = 260
+        let ambientNode = SCNNode(); ambientNode.light = ambient
+        scene.rootNode.addChildNode(ambientNode)
+        let sun = SCNLight()
+        sun.type = .directional
+        sun.intensity = 850
+        sun.castsShadow = true
+        sun.shadowMode = .deferred
+        sun.shadowRadius = 8
+        let sunNode = SCNNode(); sunNode.light = sun
+        sunNode.eulerAngles = SCNVector3(-Float.pi / 3, Float.pi / 5, 0)
+        scene.rootNode.addChildNode(sunNode)
         addTerrain(root)
 
         let grass = material(UIColor(red: 0.19, green: 0.30, blue: 0.18, alpha: 1))
@@ -73,7 +92,8 @@ enum PDXAirportScenery {
         let northTaxi = abs(z - 22.0) < 5.5 && abs(x) < 112.0
         let southTaxi = abs(z + 26.0) < 5.0 && x > -110.0 && x < 40.0
         let apron = x > -34.0 && x < 70.0 && z > 23.0 && z < 51.0
-        if runway || northTaxi || southTaxi || apron { return 0 }
+        // Match collision height to the visible top face of paved surfaces.
+        if runway || northTaxi || southTaxi || apron { return 0.10 }
         return 0.65 * sin(x * 0.018) * cos(z * 0.026) + 0.28 * sin((x + z) * 0.043)
     }
 
