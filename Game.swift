@@ -230,7 +230,25 @@ final class Game: NSObject, ObservableObject {
         for _ in plane.pos { let n=SCNNode(geometry:dot); scene.rootNode.addChildNode(n); dots.append(n) }
         link=CADisplayLink(target:self,selector:#selector(frame(_:))); link?.add(to:.main,forMode:.common)
     }
-    func spawn(air:Bool) { plane=Plane(variant: aircraft); let off=air ? V3(-70,22,0) : V3(-48,1.3,0); for i in plane.pos.indices { plane.pos[i] += off; if air { plane.vel[i]=V3(45,0,0) } }; throttle=air ? 0.7:0 }
+    func spawn(air:Bool) {
+        plane=Plane(variant: aircraft)
+        // Derive ground clearance from the complete structural envelope instead
+        // of a fixed offset that can sink or suspend different aircraft variants.
+        let x:Float = air ? -70 : -48
+        let z:Float = 0
+        let surface = world.ground(x,z).h
+        let lowest = plane.pos.map(\.y).min() ?? 0
+        let clearance:Float = 0.08
+        let y:Float = air ? 22 : (surface + clearance - lowest)
+        let offset=V3(x,y,z)
+        for i in plane.pos.indices {
+            plane.pos[i] += offset
+            plane.home[i] += offset
+            if air { plane.vel[i]=V3(45,0,0) }
+        }
+        throttle=air ? 0.7:0
+        stickX=0; stickY=0; rudder=0; brake=false
+    }
     @objc private func frame(_ l:CADisplayLink) {
         if last==0 { last=l.timestamp }; bank += Float(min(l.timestamp-last,0.034))*(slow ? 0.15:1); last=l.timestamp
         while bank>=dt { plane.step(stick:V3(stickY,stickX,rudder),throttle:throttle,brake:brake,world:world,near:[]); bank -= dt }
