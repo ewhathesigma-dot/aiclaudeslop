@@ -71,6 +71,8 @@ struct Plane {
         // Close the rounded nose and tail with small end caps.
         quad(f[0][0],f[0][1],f[0][3],f[0][2]); quad(f[f.count-1][0],f[f.count-1][2],f[f.count-1][3],f[f.count-1][1])
 
+        // Keep each wing's root nodes available for its engine pylon connections.
+        var wingRootLE: [Int] = [], wingRootTE: [Int] = [], wingRootMid: [Int] = []
         // Swept/tapered wings, with structural spars and skin on both sides.
         for side in [-1,1] {
             let stations: [Float] = [0.62,1.55,2.65,3.62,3.98]
@@ -84,6 +86,7 @@ struct Plane {
                 mid.append(node((leading+trailing)*0.5,-0.08,zz,i == 0 ? 5 : 2))
                 beam(le[i],te[i],5e5,900,0.02); beam(le[i],mid[i]); beam(mid[i],te[i])
             }
+            wingRootLE.append(le[0]); wingRootTE.append(te[0]); wingRootMid.append(mid[0])
             for i in 0..<(stations.count-1) {
                 for (a,b) in [(le[i],le[i+1]),(te[i],te[i+1]),(mid[i],mid[i+1]),(le[i],te[i+1]),(te[i],le[i+1])] { beam(a,b,5e5,900,0.02) }
                 let n=[le[i],le[i+1],te[i+1],te[i]]
@@ -98,7 +101,7 @@ struct Plane {
 
         // Two turbofan nacelles under the wings; ring nodes provide visible skin and
         // circumferential/longitudinal beams so each engine can deform and detach.
-        for side in [-1,1] {
+        for (engineIndex, side) in [-1,1].enumerated() {
             let z=Float(side)*1.48
             let stations: [(Float,Float)] = [(0.92,0.22),(0.67,0.34),(-0.02,0.34),(-0.39,0.25),(-0.53,0.19)]
             var rings: [[Int]]=[]
@@ -115,8 +118,9 @@ struct Plane {
                 if i+1<rings.count { for j in 0..<8 { beam(rings[i][j],rings[i+1][j],2.7e5,600,0.025); beam(rings[i][j],rings[i+1][(j+1)%8],2.7e5,600,0.025); quad(rings[i][j],rings[i+1][j],rings[i+1][(j+1)%8],rings[i][(j+1)%8]) } }
             }
             // Engine pylons connect the nacelle to the wing's front/rear spars.
-            beam(rings[1][0],le[0],2e5,500,0.025); beam(rings[2][0],te[0],2e5,500,0.025)
-            for q in [le[0],te[0],mid[0]] { beam(rings[1][0],q,2e5,500,0.025) }
+            let rootLE = wingRootLE[engineIndex], rootTE = wingRootTE[engineIndex], rootMid = wingRootMid[engineIndex]
+            beam(rings[1][0],rootLE,2e5,500,0.025); beam(rings[2][0],rootTE,2e5,500,0.025)
+            for q in [rootLE,rootTE,rootMid] { beam(rings[1][0],q,2e5,500,0.025) }
         }
 
         // Horizontal stabilizer, with a tapered planform on each side.
@@ -201,7 +205,7 @@ final class Game: NSObject, ObservableObject {
     private var plane=Plane(); private let planeNode=SCNNode(); private var dots:[SCNNode]=[]; private var link:CADisplayLink?
     private var last:CFTimeInterval=0,bank:Float=0
     override init() {
-        super.init(); scene.rootNode.addChildNode(planeNode); camera.camera=SCNCamera(); scene.rootNode.addChildNode(camera)
+        super.init(); PDXAirportScenery.install(in: scene); scene.rootNode.addChildNode(planeNode); camera.camera=SCNCamera(); scene.rootNode.addChildNode(camera)
         let dot=SCNSphere(radius:0.07); dot.firstMaterial?.diffuse.contents=UIColor.yellow
         for _ in plane.pos { let n=SCNNode(geometry:dot); scene.rootNode.addChildNode(n); dots.append(n) }
         link=CADisplayLink(target:self,selector:#selector(frame(_:))); link?.add(to:.main,forMode:.common)
