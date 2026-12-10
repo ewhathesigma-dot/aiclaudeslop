@@ -153,6 +153,26 @@ struct Plane {
             let g=node(x,-0.92,z,3); gear.append(g)
             for a in anchors { beam(g,a,6e4,900,0.07,0.35) }
             for a in anchors.prefix(2) { beam(a,anchors[anchors.count-1],8e4,500,0.05,0.30) }
+
+            // Eight-point deformable tire ring. These are real solver nodes, not
+            // decorative geometry, so runway contact is carried by the wheels.
+            let wheelCenterY:Float = -1.22
+            let radius:Float = 0.22
+            var tire:[Int] = []
+            for j in 0..<8 {
+                let angle=Float(j)*Float.pi/4
+                let n=node(x+cos(angle)*radius,wheelCenterY+sin(angle)*radius,z,0.65)
+                tire.append(n)
+                beam(g,n,1.1e5,700,0.04,0.42)
+            }
+            for j in 0..<8 {
+                beam(tire[j],tire[(j+1)%8],1.5e5,500,0.035,0.38)
+                beam(tire[j],tire[(j+2)%8],9e4,350,0.05,0.42)
+            }
+            for j in 0..<8 {
+                let a=tire[j], b=tire[(j+1)%8]
+                skin.append((tri:[g,a,b],red:false))
+            }
         }
         let gearNodeEnd = pos.count
 
