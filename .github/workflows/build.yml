@@ -63,7 +63,7 @@ jobs:
           shasum -a 256 build/PlaneCrash.ipa
 
       - name: Launch test in iPhone simulator
-        timeout-minutes: 15
+        timeout-minutes: 12
         run: |
           mkdir -p sim/PlaneCrash.app
           xcrun -sdk iphonesimulator swiftc -parse-as-library -O -target x86_64-apple-ios15.0-simulator Game.swift AirportScenery.swift -o sim/PlaneCrash.app/PlaneCrash
@@ -72,14 +72,14 @@ jobs:
           DEV=$(xcrun simctl list devices available | grep -E "iPhone 1[5-7]" | head -1 | grep -oE "[0-9A-F-]{36}")
           xcrun simctl boot "$DEV" && xcrun simctl bootstatus "$DEV" -b
           xcrun simctl install "$DEV" sim/PlaneCrash.app
-          xcrun simctl launch --console-pty "$DEV" com.ewhathesigma.planecrash > run.log 2>&1 &
-          sleep 90
+          xcrun simctl launch --stdout="$PWD/run.log" --stderr="$PWD/run.log" "$DEV" com.ewhathesigma.planecrash
+          sleep 60
           cat run.log
           xcrun simctl io "$DEV" screenshot screenshot.png
           grep -q "TERRAIN loaded" run.log
           grep -q "TERRAIN texture pdx_inner" run.log
-          xcrun simctl spawn "$DEV" launchctl list | grep -q com.ewhathesigma.planecrash
-          echo "SIM app still running"
+          grep -q "FRAMES 120 broken=0 bent=0" run.log
+          echo "SIM app ran 120 frames, broken 0, bent 0"
           xcrun simctl shutdown "$DEV"
 
       - uses: actions/upload-artifact@v4

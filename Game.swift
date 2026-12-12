@@ -336,9 +336,11 @@ final class Game: NSObject, ObservableObject {
     @Published var highGraphics = true { didSet { applyGraphicsQuality() } }
     private var plane=Plane(); private let planeNode=SCNNode(); private var dots:[SCNNode]=[]; private var link:CADisplayLink?
     private var last:CFTimeInterval=0,bank:Float=0
+    private var frames=0
     private var look=V3(1,0,0)
     override init() {
         super.init()
+        setvbuf(stdout, nil, _IONBF, 0)
         PDXAirportScenery.install(in: scene, quality: .high)
         scene.rootNode.addChildNode(planeNode)
         camera.camera = SCNCamera()
@@ -397,6 +399,8 @@ final class Game: NSObject, ObservableObject {
             plane.step(stick:V3(stickY,roll,rudder),throttle:throttle,brake:brake,world:world,near:[]); bank -= dt
         }
         draw()
+        frames += 1
+        if frames==1 || frames==120 { print("FRAMES \(frames) broken=\(plane.broken) bent=\(Int(plane.bend*100))") }
     }
     private func draw() {
         for (i,n) in dots.enumerated() { n.simdPosition=plane.pos[i]; n.isHidden = !debug }
