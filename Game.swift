@@ -251,6 +251,10 @@ struct Plane {
             for i in tailNodeStart..<tailNodeEnd { pos[i].x *= variant.fuselageLengthScale }
             for i in gearNodeStart..<gearNodeEnd { pos[i].x *= variant.fuselageLengthScale }
         }
+        // The A321 stretch moved nodes after the beams were measured. Re-measure
+        // every beam so the aircraft starts relaxed: bent 0 cm, broken 0.
+        beams = beams.map { Beam(a: $0.a, b: $0.b, k: $0.k, c: $0.c, give: $0.give, snap: $0.snap,
+                                 orig: simd_distance(pos[$0.a], pos[$0.b]), rest: simd_distance(pos[$0.a], pos[$0.b])) }
         home = pos
     }
 
@@ -324,7 +328,10 @@ struct Plane {
 
 final class World {
     let boxes:[Box]=[]
-    func ground(_ x:Float,_ z:Float)->(h:Float,n:V3) { (PDXAirportScenery.terrainHeight(x,z),V3(0,1,0)) }
+    func ground(_ x:Float,_ z:Float)->(h:Float,n:V3) {
+        let t = PDXAirportScenery.terrainHeight, e: Float = 2
+        return (t(x,z), simd_normalize(V3(t(x-e,z)-t(x+e,z), 2*e, t(x,z-e)-t(x,z+e))))
+    }
 }
 
 final class Game: NSObject, ObservableObject {
