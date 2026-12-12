@@ -198,10 +198,12 @@ final class Game: NSObject, ObservableObject {
     @Published var throttle:Float=0
     var stickX:Float=0,stickY:Float=0,rudder:Float=0,brake=false,debug=false,cameraMode=0,slow=false
     let scene=SCNScene(); let camera=SCNNode(); let world=World()
+    private let gridMap=GridMapLoader()
     private var plane=Plane(); private let planeNode=SCNNode(); private var dots:[SCNNode]=[]; private var link:CADisplayLink?
     private var last:CFTimeInterval=0,bank:Float=0
     override init() {
         super.init(); scene.rootNode.addChildNode(planeNode); camera.camera=SCNCamera(); scene.rootNode.addChildNode(camera)
+        gridMap.loadPhysicalGridMap(into: scene)
         let dot=SCNSphere(radius:0.07); dot.firstMaterial?.diffuse.contents=UIColor.yellow
         for _ in plane.pos { let n=SCNNode(geometry:dot); scene.rootNode.addChildNode(n); dots.append(n) }
         link=CADisplayLink(target:self,selector:#selector(frame(_:))); link?.add(to:.main,forMode:.common)
